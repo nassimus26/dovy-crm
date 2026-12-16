@@ -1,0 +1,161 @@
+// What the CRM keeps, in an embedded Dovy-DB: one row per document, by
+// collection and id, its body as JSON. The page works on documents
+// (a company, a deal, a contact...), so the store keeps them whole.
+
+import dovydb.{Database, Datum}
+import dovydb_sql.{ResultSet, Session}
+import fs
+import json
+import json.{JsonMember, JsonValue}
+
+pub value StoreError(text: String) : Error {
+    get message = text
+}
+
+// The collections the page may read and write.
+pub fun known(collection: String): Bool = match collection {
+    "products" | "companies" | "contacts" | "deals" | "activities" | "templates" | "sends" -> true
+    else -> false
+}
+
+// An id the page may use: letters, digits and - _ . only.
+pub fun validId(id: String): Bool {
+    if id.isEmpty or id.byteCount > 120 {
+        return false
+    }
+    for c in id.chars() {
+        let ok = (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '-' or c == '_' or c == '.'
+        if not ok {
+            return false
+        }
+    }
+    return true
+}
+
+// `body` with its member `key` set to `value`, added at the end if absent.
+pub fun withMember(body: JsonValue, key: String, value: JsonValue): JsonValue {
+    var members: List<JsonMember> = []
+    var found = false
+    match body {
+        JsonValue.Object(ms) -> {
+            for m in ms {
+                if m.key == key {
+                    members.add(JsonMember(key, value))
+                    found = true
+                } else {
+                    members.add(m)
+                }
+            }
+        }
+        else -> {}
+    }
+    if not found {
+        members.add(JsonMember(key, value))
+    }
+    return JsonValue.Object(members)
+}
+
+// The text of member `key`, or "".
+pub fun text(body: JsonValue?, key: String): String = match body?.get(key) {
+    JsonValue.Str(s) -> s
+    JsonValue.Integer(n) -> "$n"
+    else -> ""
+}
+
+pub fun number(body: JsonValue?, key: String, fallback: Int): Int = match body?.get(key) {
+    JsonValue.Integer(n) -> n
+    JsonValue.Number(f) -> Int(f.floor())
+    JsonValue.Str(s) -> s.toInt() ?? fallback
+    else -> fallback
+}
+
+pub fun flag(body: JsonValue?, key: String): Bool = match body?.get(key) {
+    JsonValue.Bool(b) -> b
+    else -> false
+}
+
+pub fun openStore(directory: String): Result<Store, StoreError> {
+    if not fs.isDirectory(directory) {
+        match fs.createDir(directory, parents = true) {
+            Ok(_) -> {}
+            Err(e) -> return Err(StoreError("cannot create $directory: ${e.message}"))
+        }
+    }
+    let db = match Database.open(directory) {
+        Ok(opened) -> opened
+        Err(e) -> return Err(StoreError("cannot open the database in $directory: ${e.message}"))
+    }
+    let session = Session(db)
+    match session.execute("create table if not exists docs (coll text not null, id text not null, body text not null, changed int not null, primary key (coll, id))", []) {
+        Ok(_) -> {}
+        Err(e) -> {
+            db.close()
+            return Err(StoreError("cannot prepare the database: ${e.message}"))
+        }
+    }
+    return Ok(Store(db))
+}
+
+pub shared class Store(db: Database) {
+    fun run(sql: String, params: List<Datum>): Result<ResultSet, StoreError> {
+        match Session(db).execute(sql, params) {
+            Ok(rs) -> return Ok(rs)
+            Err(e) -> return Err(StoreError("the database refused a statement: ${e.message}"))
+        }
+    }
+
+    pub fun close() {
+        db.close()
+    }
+
+    // Every document of `collection`, by id.
+    pub fun list(collection: String): Result<List<JsonValue>, StoreError> {
+        let rs = run("select body from docs where coll = \$1 order by id", [Datum.S(collection)])?
+        var out: List<JsonValue> = []
+        for row in rs.rows {
+            match row[0] {
+                Datum.S(s) -> {
+                    match json.parse(s) {
+                        Ok(v) -> out.add(v)
+                        Err(_) -> {}
+                    }
+                }
+                else -> {}
+            }
+        }
+        return Ok(out)
+    }
+
+    pub fun get(collection: String, id: String): JsonValue? {
+        let rs = run("select body from docs where coll = \$1 and id = \$2", [Datum.S(collection), Datum.S(id)]).ok() ?? return null
+        if rs.rows.isEmpty {
+            return null
+        }
+        return match rs.rows[0][0] {
+            Datum.S(s) -> json.parse(s).ok()
+            else -> null
+        }
+    }
+
+    // Writes the whole document; its `id` member is always its id.
+    pub fun put(collection: String, id: String, body: JsonValue, at: Int): Result<Unit, StoreError> {
+        let whole = withMember(body, "id", JsonValue.Str(id))
+        run("insert into docs values (\$1, \$2, \$3, \$4) on conflict (coll, id) do update set body = excluded.body, changed = excluded.changed", [
+            Datum.S(collection), Datum.S(id), Datum.S(whole.show()), Datum.I(at),
+        ])?
+        return Ok(Unit)
+    }
+
+    // Merges `part` into the document (RFC 7396); null when there is none.
+    pub fun patch(collection: String, id: String, part: JsonValue, at: Int): Result<JsonValue?, StoreError> {
+        let old = get(collection, id) ?? return Ok(null)
+        let fresh = json.mergePatch(old, part)
+        put(collection, id, fresh, at)?
+        return Ok(fresh)
+    }
+
+    pub fun remove(collection: String, id: String): Result<Unit, StoreError> {
+        run("delete from docs where coll = \$1 and id = \$2", [Datum.S(collection), Datum.S(id)])?
+        return Ok(Unit)
+    }
+}

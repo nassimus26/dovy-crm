@@ -1,0 +1,142 @@
+// Sending one email through Amazon SES (API v2, SendEmail with a raw
+// MIME message), signed with AWS Signature Version 4. Nothing else of AWS
+// is used: no SDK, only HTTPS.
+
+import crypto
+import fs
+import http
+import http.{Headers}
+import json
+import json.{JsonMember, JsonValue}
+import mail
+import mail.{Message}
+import os
+import time.{Instant}
+
+pub value SesError(text: String) : Error {
+    get message = text
+}
+
+pub value Credentials(pub key: String, @Hidden pub secret: String, @Hidden pub token: String)
+
+// The keys from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (and
+// AWS_SESSION_TOKEN), else from the profile `profile` of
+// ~/.aws/credentials.
+pub fun credentials(profile: String): Result<Credentials, SesError> {
+    let key = os.env("AWS_ACCESS_KEY_ID") ?? ""
+    let secret = os.env("AWS_SECRET_ACCESS_KEY") ?? ""
+    if not key.isEmpty and not secret.isEmpty {
+        return Ok(Credentials(key, secret, os.env("AWS_SESSION_TOKEN") ?? ""))
+    }
+    let home = os.env("HOME") ?? ""
+    let path = os.env("AWS_SHARED_CREDENTIALS_FILE") ?? "$home/.aws/credentials"
+    let text = fs.readText(path).ok() ?? return Err(SesError("no AWS keys: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or add a [$profile] profile to $path"))
+    return fromIni(text, profile) ?? Err(SesError("the profile [$profile] of $path has no aws_access_key_id and aws_secret_access_key"))
+}
+
+pub fun fromIni(text: String, profile: String): Result<Credentials, SesError>? {
+    var section = ""
+    var key = ""
+    var secret = ""
+    var token = ""
+    for raw in text.split("\n") {
+        let line = raw.trim()
+        if line.startsWith("[") and line.endsWith("]") {
+            section = line.replace("[", "").replace("]", "").trim()
+        } else if section == profile and line.contains("=") {
+            let parts = line.split("=")
+            let name = parts[0].trim()
+            let value = parts.drop(1).join("=").trim()
+            match name {
+                "aws_access_key_id" -> { key = value }
+                "aws_secret_access_key" -> { secret = value }
+                "aws_session_token" -> { token = value }
+                else -> {}
+            }
+        }
+    }
+    if key.isEmpty or secret.isEmpty {
+        return null
+    }
+    return Ok(Credentials(key, secret, token))
+}
+
+fun two(n: Int): String = if n < 10 then "0$n" else "$n"
+
+// The day (20261216) and the moment (20261216T140501Z) of `at`, in UTC.
+pub fun stamps(at: Instant): (String, String) {
+    let d = at.toDateTime()
+    let day = "${d.date.year}${two(d.date.month)}${two(d.date.day)}"
+    return (day, "${day}T${two(d.time.hour)}${two(d.time.minute)}${two(d.time.second)}Z")
+}
+
+// The Authorization header of a POST of `body` to `path` on `host`,
+// signed with Signature Version 4 for `service` in `region`.
+pub fun authorization(c: Credentials, region: String, service: String, host: String, path: String, body: String, amzDate: String, day: String): (String, String) {
+    var names = "content-type;host;x-amz-date"
+    var lines = "content-type:application/json\nhost:$host\nx-amz-date:$amzDate\n"
+    if not c.token.isEmpty {
+        names = "$names;x-amz-security-token"
+        lines = "${lines}x-amz-security-token:${c.token}\n"
+    }
+    let canonical = "POST\n$path\n\n$lines\n$names\n${crypto.sha256(body.bytes()).hex()}"
+    let scope = "$day/$region/$service/aws4_request"
+    let toSign = "AWS4-HMAC-SHA256\n$amzDate\n$scope\n${crypto.sha256(canonical.bytes()).hex()}"
+    let kDate = crypto.hmac("AWS4${c.secret}".bytes(), day.bytes())
+    let kRegion = crypto.hmac(kDate, region.bytes())
+    let kService = crypto.hmac(kRegion, service.bytes())
+    let kSigning = crypto.hmac(kService, "aws4_request".bytes())
+    let signature = crypto.hmac(kSigning, toSign.bytes()).hex()
+    return ("AWS4-HMAC-SHA256 Credential=${c.key}/$scope, SignedHeaders=$names, Signature=$signature", names)
+}
+
+fun str(s: String): JsonValue = JsonValue.Str(s)
+
+fun obj(members: List<JsonMember>): JsonValue = JsonValue.Object(members)
+
+// The SendEmail request: the whole message as MIME, so that headers such
+// as List-Unsubscribe go as written.
+pub fun request(m: Message, configurationSet: String, at: Instant): String {
+    let raw = mail.mime(m, at)
+    var members = [
+        JsonMember("FromEmailAddress", str(m.from.email)),
+        JsonMember("Destination", obj([JsonMember("ToAddresses", JsonValue.Array(m.to.map { str(it.email) }))])),
+        JsonMember("Content", obj([JsonMember("Raw", obj([JsonMember("Data", str(mail.base64(raw.bytes())))]))])),
+    ]
+    if not configurationSet.isEmpty {
+        members.add(JsonMember("ConfigurationSetName", str(configurationSet)))
+    }
+    return obj(members).show()
+}
+
+// Sends `m` and gives the id SES gave the message.
+pub fun send(c: Credentials, region: String, configurationSet: String, m: Message): Result<String, SesError> {
+    let now = Instant.now()
+    let host = "email.$region.amazonaws.com"
+    let path = "/v2/email/outbound-emails"
+    let body = request(m, configurationSet, now)
+    let (day, amzDate) = stamps(now)
+    let (auth, _) = authorization(c, region, "ses", host, path, body, amzDate, day)
+    var headers = Headers()
+        .with("Content-Type", "application/json")
+        .with("X-Amz-Date", amzDate)
+        .with("Authorization", auth)
+    if not c.token.isEmpty {
+        headers = headers.with("X-Amz-Security-Token", c.token)
+    }
+    // DOVY_CRM_SES_ENDPOINT points the tests at a stand-in for SES.
+    let base = os.env("DOVY_CRM_SES_ENDPOINT") ?? "https://$host"
+    let answer = match http.send("POST", "$base$path", body.bytes(), headers, http2 = false, timeout = 30s) {
+        Ok(r) -> r
+        Err(e) -> return Err(SesError("cannot reach Amazon SES: ${e.message}"))
+    }
+    let text = answer.bodyText().ok() ?? ""
+    if answer.status != 200 {
+        return Err(SesError("Amazon SES refused the email (${answer.status}): $text"))
+    }
+    let parsed = json.parse(text).ok()
+    return match parsed?.get("MessageId") {
+        JsonValue.Str(id) -> Ok(id)
+        else -> Ok("")
+    }
+}

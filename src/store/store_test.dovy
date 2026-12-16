@@ -1,0 +1,28 @@
+import json
+
+import time
+
+test "keeps, merges and removes documents in Dovy-DB" {
+    let dir = "/tmp/dovy-crm-test-${time.Instant.now().nanos}"
+    let s = openStore(dir).ok() ?? fail("cannot open")
+    let body = json.parse("{\"name\":\"Example Bank\",\"priority\":\"High\"}").ok() ?? fail("bad json")
+    s.put("companies", "example-bank", body, 1).ok() ?? fail("put")
+    let got = s.get("companies", "example-bank") ?? fail("missing")
+    assert text(got, "id") == "example-bank"
+    let part = json.parse("{\"priority\":\"Low\"}").ok() ?? fail("bad json")
+    _ = s.patch("companies", "example-bank", part, 2)
+    assert text(s.get("companies", "example-bank"), "priority") == "Low"
+    assert text(s.get("companies", "example-bank"), "name") == "Example Bank"
+    assert (s.list("companies").ok() ?? []).count == 1
+    s.remove("companies", "example-bank").ok() ?? fail("remove")
+    assert s.get("companies", "example-bank") == null
+    s.close()
+}
+
+test "accepts only known collections and plain ids" {
+    assert known("deals")
+    assert not known("users")
+    assert validId("cartocrypt--axa")
+    assert not validId("../etc")
+    assert not validId("")
+}

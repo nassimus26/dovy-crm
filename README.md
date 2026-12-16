@@ -1,0 +1,95 @@
+# Dovy CRM
+
+A small sales CRM for several products, written in [Dovy](https://dovy.cc) and
+kept in an embedded [Dovy-DB](https://github.com/nassimus26/dovy) database. It
+runs on your own computer, serves its page on `http://127.0.0.1:8411`, and can
+send prospecting emails through Amazon SES.
+
+- **Products**: each product has its own pipeline, email templates, sender
+  address, SES settings and daily sending limit.
+- **Companies, contacts, deals**: a deal is one product offered to one
+  company, with a stage, a next step and a next date.
+- **Templates** with placeholders `{Prénom} {Nom} {Entreprise} {Produit} {Lien}`;
+  sending refuses a message that still holds `[...]` blanks to fill in.
+- **Activity log** of every email sent or marked as sent.
+
+## Build and run
+
+Dovy CRM uses a checkout of Dovy beside it (`../dovy`) until Dovy-DB is
+published as packages.
+
+```sh
+git clone https://github.com/nassimus26/dovy ../dovy
+dovy build --release
+./target/release/dovy_crm import examples/sample.json   # optional: invented example data
+./target/release/dovy_crm                               # http://127.0.0.1:8411
+```
+
+Options: `--port 8411`, `--data DIR` (default `data/`, never committed),
+`--allow-sending`.
+
+**Nothing is sent unless you start it with `--allow-sending`.** Without it the
+page lets you copy each email into your own mailbox and press *Mark as sent*.
+
+The server listens on 127.0.0.1 only. Every change must carry the header
+`x-dovy-crm: 1`, so another web page open in your browser cannot change your
+data or send email through it.
+
+## Sending through Amazon SES
+
+Use SES, not SNS: SNS only emails addresses that subscribed to a topic and
+clicked a confirmation link.
+
+1. **Verify the domain** in the SES console (Configuration > Identities >
+   Create identity > Domain), in the region you will send from (for example
+   `eu-west-3`, Paris). Add the three DKIM CNAME records it gives you to the
+   domain's DNS. Add an SPF record that includes `amazonses.com` and a DMARC
+   record (`v=DMARC1; p=none; rua=mailto:...` to start).
+2. **Keep each product separate**: give each product its own identity and its
+   own configuration set (for example `cartocrypt-outreach`), so the bounces
+   and complaints of one product never harm another product's sending.
+3. **Configuration set**: turn on the account-level suppression list for
+   bounces and complaints, and add an event destination that sends bounce and
+   complaint events to an SNS topic you subscribe to by email.
+4. **Leave the sandbox**: a new SES account can only send to verified
+   addresses. Ask for production access (Account dashboard > Request
+   production access) and describe the use: a few personal B2B emails a day,
+   with an opt-out in each.
+5. **Credentials**: create an IAM user or role whose policy allows only
+   `ses:SendEmail` on that identity and configuration set. Dovy CRM reads
+   `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, or
+   else the profile named on the product from `~/.aws/credentials`.
+6. In the page, under **Products**, set the sender address and name, the SES
+   region, the configuration set, the AWS profile and the daily limit.
+
+Before each email, Dovy CRM refuses to send when the contact opted out, the
+address already got an email today, the product's daily limit is reached, or
+blanks remain. Each email carries `Reply-To` and a `List-Unsubscribe` header.
+
+To try sending without SES, run the stand-in:
+
+```sh
+dovy run tools/fake_ses.dovy &
+DOVY_CRM_SES_ENDPOINT=http://127.0.0.1:9911 AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=y \
+  ./target/release/dovy_crm --allow-sending --data /tmp/try
+```
+
+## Prospecting in France and the EU
+
+The CNIL allows B2B prospecting email to a professional address without prior
+consent when the message relates to the person's job. Each email must name the
+sender, say where the address came from (GDPR article 14) and offer a simple
+way to refuse further emails; honour a refusal at once (mark the contact
+*Opted out*). Keep a prospect's data no longer than three years after the last
+contact.
+
+## Data import format
+
+`dovy-crm import FILE` reads one JSON object with the arrays `products`,
+`companies`, `contacts`, `deals` and `templates`; see
+[examples/sample.json](examples/sample.json). A deal's id is
+`PRODUCT--COMPANY`.
+
+## Licence
+
+MIT or Apache-2.0, at your choice.

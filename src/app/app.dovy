@@ -1,0 +1,198 @@
+// The CRM's web server: the page, the documents it reads and writes, and
+// the one route that sends an email.
+
+import http.{Request, Response, Router}
+import json
+import json.{JsonMember, JsonValue}
+import mail.{Address, Message}
+import ses
+import store.{Store, flag, known, number, text, validId}
+import time.{Date, Instant}
+
+const PAGE: String = embed("web/index.html")
+
+const COLLECTIONS: String = "products companies contacts deals activities templates sends"
+
+pub value Settings(pub sending: Bool, pub port: Int)
+
+fun now(): Int = Instant.now().nanos
+
+// Today in Paris, where the CRM is used.
+pub fun today(): Date = Instant.now().atZone("Europe/Paris").dateTime.date
+
+fun refusal(status: Int, why: String): Response =
+    Response.jsonText(JsonValue.Object([JsonMember("error", JsonValue.Str(why))]).show(), status)
+
+fun bodyOf(req: Request): JsonValue? {
+    let t = req.bodyText().ok() ?? return null
+    return json.parse(t).ok()
+}
+
+fun everything(s: Store, settings: Settings): Response {
+    var members: List<JsonMember> = []
+    for c in COLLECTIONS.split(" ") {
+        match s.list(c) {
+            Ok(docs) -> members.add(JsonMember(c, JsonValue.Array(docs)))
+            Err(e) -> return refusal(500, e.message)
+        }
+    }
+    members.add(JsonMember("status", JsonValue.Object([
+        JsonMember("sending", JsonValue.Bool(settings.sending)),
+        JsonMember("today", JsonValue.Str(today().iso())),
+    ])))
+    return Response.jsonText(JsonValue.Object(members).show())
+}
+
+fun put(s: Store, req: Request): Response {
+    let c = req.param("coll") ?? ""
+    let id = req.param("id") ?? ""
+    if not known(c) or not validId(id) {
+        return refusal(400, "unknown collection or bad id")
+    }
+    let body = bodyOf(req) ?? return refusal(400, "the body is not JSON")
+    return match s.put(c, id, body, now()) {
+        Ok(_) -> Response.empty()
+        Err(e) -> refusal(500, e.message)
+    }
+}
+
+fun patch(s: Store, req: Request): Response {
+    let c = req.param("coll") ?? ""
+    let id = req.param("id") ?? ""
+    if not known(c) or not validId(id) {
+        return refusal(400, "unknown collection or bad id")
+    }
+    let body = bodyOf(req) ?? return refusal(400, "the body is not JSON")
+    return match s.patch(c, id, body, now()) {
+        Ok(found) -> if found == null then refusal(404, "no such document") else Response.empty()
+        Err(e) -> refusal(500, e.message)
+    }
+}
+
+fun remove(s: Store, req: Request): Response {
+    let c = req.param("coll") ?? ""
+    let id = req.param("id") ?? ""
+    if not known(c) or not validId(id) {
+        return refusal(400, "unknown collection or bad id")
+    }
+    return match s.remove(c, id) {
+        Ok(_) -> Response.empty()
+        Err(e) -> refusal(500, e.message)
+    }
+}
+
+fun activity(s: Store, dealId: String, companyId: String, kind: String, what: String) {
+    let at = Instant.now().atZone("Europe/Paris").dateTime
+    let hhmm = at.time.iso().split(":").take(2).join(":")
+    let id = "a-${now()}"
+    _ = s.put("activities", id, JsonValue.Object([
+        JsonMember("dealId", JsonValue.Str(dealId)),
+        JsonMember("companyId", JsonValue.Str(companyId)),
+        JsonMember("type", JsonValue.Str(kind)),
+        JsonMember("text", JsonValue.Str(what)),
+        JsonMember("at", JsonValue.Str("${at.date.iso()} $hhmm")),
+    ]), now())
+}
+
+// Sends one email to one contact of a deal, through the product's SES
+// settings, then logs it and moves the deal on as its template says.
+fun sendOne(s: Store, settings: Settings, req: Request): Response {
+    if not settings.sending {
+        return refusal(403, "Sending is off. Start dovy-crm with --allow-sending to send emails.")
+    }
+    let body = bodyOf(req) ?? return refusal(400, "the body is not JSON")
+    let deal = s.get("deals", text(body, "dealId")) ?? return refusal(404, "no such deal")
+    let contact = s.get("contacts", text(body, "contactId")) ?? return refusal(404, "no such contact")
+    let productId = text(deal, "productId")
+    let product = s.get("products", productId) ?? return refusal(404, "no such product")
+    let template = s.get("templates", text(body, "templateId"))
+    let subject = text(body, "subject").trim()
+    let content = text(body, "body")
+    let to = text(contact, "email").trim()
+    if flag(contact, "optOut") {
+        return refusal(409, "this person asked not to be contacted")
+    }
+    if text(contact, "companyId") != text(deal, "companyId") {
+        return refusal(400, "this contact is not at the deal's company")
+    }
+    if to.isEmpty or not to.contains("@") {
+        return refusal(400, "this contact has no email address")
+    }
+    if subject.isEmpty or content.trim().isEmpty {
+        return refusal(400, "the email has no subject or no text")
+    }
+    if content.contains("[Votre nom]") or content.contains("[source]") or content.contains("[Une phrase") {
+        return refusal(400, "the email still has a [placeholder] to fill in")
+    }
+    let from = text(product, "fromEmail").trim()
+    if from.isEmpty {
+        return refusal(400, "set the sender address of ${text(product, "name")} under Products first")
+    }
+    let day = today().iso()
+    let sends = s.list("sends").ok() ?? []
+    let limit = number(product, "dailyLimit", 20)
+    let sentToday = sends.filter { text(it, "productId") == productId and text(it, "at").startsWith(day) }
+    if sentToday.count >= limit {
+        return refusal(429, "already $limit emails today for ${text(product, "name")}: the daily limit. Raise it under Products, or send tomorrow")
+    }
+    if sentToday.any({ text(it, "to") == to }) {
+        return refusal(409, "an email already went to $to today")
+    }
+    let profile = if text(product, "awsProfile").isEmpty then "default" else text(product, "awsProfile")
+    let creds = match ses.credentials(profile) {
+        Ok(c) -> c
+        Err(e) -> return refusal(500, e.message)
+    }
+    let m = Message(
+        from = Address(from, text(product, "fromName")),
+        to = [Address(to, text(contact, "name"))],
+        subject = subject,
+        text = content,
+        replyTo = Address(from, text(product, "fromName")),
+        headers = [("List-Unsubscribe", "<mailto:$from?subject=STOP>")],
+    )
+    let region = if text(product, "sesRegion").isEmpty then "eu-west-3" else text(product, "sesRegion")
+    let messageId = match ses.send(creds, region, text(product, "sesConfigSet"), m) {
+        Ok(id) -> id
+        Err(e) -> return refusal(502, e.message)
+    }
+    let at = Instant.now().atZone("Europe/Paris").dateTime
+    _ = s.put("sends", "s-${now()}", JsonValue.Object([
+        JsonMember("productId", JsonValue.Str(productId)),
+        JsonMember("dealId", JsonValue.Str(text(deal, "id"))),
+        JsonMember("contactId", JsonValue.Str(text(contact, "id"))),
+        JsonMember("to", JsonValue.Str(to)),
+        JsonMember("subject", JsonValue.Str(subject)),
+        JsonMember("messageId", JsonValue.Str(messageId)),
+        JsonMember("at", JsonValue.Str("${at.date.iso()} ${at.time.iso()}")),
+    ]), now())
+    activity(s, text(deal, "id"), text(deal, "companyId"), "Email sent", "$subject → ${text(contact, "name")} <$to> (Amazon SES)")
+    let days = number(template, "days", 0)
+    let stage = if text(template, "setStage").isEmpty then text(deal, "stage") else text(template, "setStage")
+    _ = s.patch("deals", text(deal, "id"), JsonValue.Object([
+        JsonMember("stage", JsonValue.Str(stage)),
+        JsonMember("lastContact", JsonValue.Str(day)),
+        JsonMember("nextDate", JsonValue.Str(if days > 0 then today().plusDays(days).iso() else "")),
+        JsonMember("nextStep", JsonValue.Str(if days > 0 then "Follow up if no answer" else "Wait for an answer")),
+    ]), now())
+    return Response.jsonText(JsonValue.Object([JsonMember("messageId", JsonValue.Str(messageId))]).show())
+}
+
+// Every change must carry the header the page sends: a page of another
+// site cannot add it without the browser asking first, which this server
+// never allows.
+fun guarded(req: Request, next: shared (Request) -> Response): Response {
+    if req.method != "GET" and (req.header("x-dovy-crm") ?? "") != "1" {
+        return refusal(403, "this request did not come from the CRM page")
+    }
+    return next(req)
+}
+
+pub fun routes(s: Store, settings: Settings): Router = Router()
+    .get("/") { req -> Response.html(PAGE) }
+    .get("/api/all") { req -> everything(s, settings) }
+    .put("/api/doc/{coll}/{id}") { req -> put(s, req) }
+    .patch("/api/doc/{coll}/{id}") { req -> patch(s, req) }
+    .delete("/api/doc/{coll}/{id}") { req -> remove(s, req) }
+    .post("/api/send") { req -> sendOne(s, settings, req) }
+    .use { req, next -> guarded(req, next) }

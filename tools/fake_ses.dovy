@@ -1,0 +1,18 @@
+// A stand-in for Amazon SES, for trying dovy-crm without sending anything:
+//   dovy run tools/fake_ses.dovy
+//   DOVY_CRM_SES_ENDPOINT=http://127.0.0.1:9911 AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=y ./target/release/dovy_crm --allow-sending
+// It answers every SendEmail with a made-up message id and prints what
+// it received.
+
+import http.{Request, Response, Router, Server}
+
+fun main(): Result<Unit> {
+    let router = Router().post("/v2/email/outbound-emails") { req ->
+        print("SendEmail, ${req.header("authorization")?.split(",")?.first ?? "no signature"}")
+        print(req.bodyText().ok() ?? "")
+        Response.jsonText("{\"MessageId\":\"fake-0001\"}")
+    }
+    print("fake SES on http://127.0.0.1:9911")
+    Server(host = "127.0.0.1", port = 9911).serveUntilShutdown(router)?
+    return Ok(Unit)
+}

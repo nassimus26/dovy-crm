@@ -1,0 +1,147 @@
+// dovy-crm: a small sales CRM for several products, kept in an embedded
+// Dovy-DB and served to the browser on this machine only.
+//
+//   dovy-crm [serve] [--port 8411] [--data DIR] [--allow-sending]
+//   dovy-crm import FILE [--data DIR]
+
+import app
+import app.{Settings}
+import fs
+import http.{Server}
+import json
+import json.{JsonValue}
+import store
+import store.{Store}
+import time.{Instant}
+
+const USAGE: String = """
+dovy-crm: a small sales CRM
+
+  dovy-crm [serve] [--port 8411] [--data DIR] [--allow-sending]
+      Opens the CRM on http://127.0.0.1:8411 (this machine only).
+      Without --allow-sending, no email can leave: the page only
+      prepares them.
+
+  dovy-crm import FILE [--data DIR]
+      Adds the documents of FILE, a JSON object of collections
+      ({"companies": [...], "deals": [...]}), replacing those with
+      the same id.
+
+The data is kept in DIR (default: ./data).
+"""
+
+value Stop(text: String) : Error {
+    get message = text
+}
+
+value Options(command: String, file: String, port: Int, data: String, sending: Bool)
+
+fun parse(args: List<String>): Result<Options, String> {
+    var command = "serve"
+    var file = ""
+    var port = 8411
+    var data = "data"
+    var sending = false
+    var i = 0
+    while i < args.count {
+        let a = args[i]
+        match a {
+            "serve" -> { command = "serve" }
+            "import" -> {
+                command = "import"
+                if i + 1 >= args.count {
+                    return Err("import needs a file")
+                }
+                file = args[i + 1]
+                i += 1
+            }
+            "--port" -> {
+                if i + 1 >= args.count {
+                    return Err("--port needs a number")
+                }
+                port = args[i + 1].toInt() ?? return Err("--port needs a number")
+                i += 1
+            }
+            "--data" -> {
+                if i + 1 >= args.count {
+                    return Err("--data needs a directory")
+                }
+                data = args[i + 1]
+                i += 1
+            }
+            "--allow-sending" -> { sending = true }
+            "-h" | "--help" | "help" -> { command = "help" }
+            else -> return Err("unknown argument: $a")
+        }
+        i += 1
+    }
+    return Ok(Options(command, file, port, data, sending))
+}
+
+fun importFile(s: Store, path: String): Result<Int, String> {
+    let t = fs.readText(path).ok() ?? return Err("cannot read $path")
+    let doc = json.parse(t).ok() ?? return Err("$path is not JSON")
+    var count = 0
+    match doc {
+        JsonValue.Object(members) -> {
+            for m in members {
+                if not store.known(m.key) {
+                    return Err("unknown collection `${m.key}` in $path")
+                }
+                match m.value {
+                    JsonValue.Array(items) -> {
+                        for item in items {
+                            let id = store.text(item, "id")
+                            if not store.validId(id) {
+                                return Err("a document of ${m.key} has no valid id")
+                            }
+                            match s.put(m.key, id, item, Instant.now().nanos) {
+                                Ok(_) -> { count += 1 }
+                                Err(e) -> return Err(e.message)
+                            }
+                        }
+                    }
+                    else -> return Err("`${m.key}` must be a list")
+                }
+            }
+        }
+        else -> return Err("$path must hold a JSON object")
+    }
+    return Ok(count)
+}
+
+fun main(args: List<String>): Result<Unit> {
+    let options = match parse(args) {
+        Ok(o) -> o
+        Err(why) -> {
+            printError(USAGE)
+            return Err(Stop(why))
+        }
+    }
+    if options.command == "help" {
+        print(USAGE)
+        return Ok(Unit)
+    }
+    let s = match store.openStore(options.data) {
+        Ok(opened) -> opened
+        Err(e) -> {
+            return Err(Stop(e.message))
+        }
+    }
+    if options.command == "import" {
+        match importFile(s, options.file) {
+            Ok(n) -> print("imported $n documents into ${options.data}")
+            Err(why) -> {
+                s.close()
+                return Err(Stop(why))
+            }
+        }
+        s.close()
+        return Ok(Unit)
+    }
+    let settings = Settings(options.sending, options.port)
+    print("dovy-crm on http://127.0.0.1:${options.port}  (data: ${options.data}, sending: ${if options.sending then "ON" else "off"})")
+    Server(host = "127.0.0.1", port = options.port).serveUntilShutdown(app.routes(s, settings))?
+    s.close()
+    return Ok(Unit)
+}

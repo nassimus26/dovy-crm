@@ -1,0 +1,12 @@
+[package]
+name = "dovy-crm"
+version = "0.1.0"
+edition = "2027"
+description = "A small sales CRM for several products, with sending through Amazon SES"
+
+[dependencies]
+# Dovy-DB, embedded: every company, contact, deal and email is kept in it.
+# A local checkout of Dovy beside this directory until the packages are
+# published with version tags.
+dovydb = { path = "../dovy/db/core" }
+dovydb_sql = { path = "../dovy/db/sql" }

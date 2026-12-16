@@ -1,0 +1,26 @@
+import time.{Instant}
+
+// The expected signature was worked out apart from Dovy, with the
+// openssl command line, following AWS's Signature Version 4 steps.
+test "signs a SendEmail request as AWS does" {
+    let c = Credentials("AKIDEXAMPLE", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", "")
+    let (auth, names) = authorization(c, "eu-west-3", "ses", "email.eu-west-3.amazonaws.com", "/v2/email/outbound-emails", "{\"a\":1}", "20261216T140501Z", "20261216")
+    assert names == "content-type;host;x-amz-date"
+    assert auth == "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261216/eu-west-3/ses/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=2c145482e68e8191a40247459f94107a0adfc9559355ec3deff032650ad2cd0a"
+}
+
+test "writes the moment in the form SigV4 wants" {
+    let at = Instant.parse("2026-12-16T14:05:01Z") ?? fail("bad instant")
+    let (day, stamp) = stamps(at)
+    assert day == "20261216"
+    assert stamp == "20261216T140501Z"
+}
+
+test "reads a profile of ~/.aws/credentials" {
+    let text = "[default]\naws_access_key_id = AK1\naws_secret_access_key = S1/x=\n\n[product2]\naws_access_key_id=AK2\naws_secret_access_key=S2\n"
+    let c = (fromIni(text, "product2") ?? fail("no profile")).ok() ?? fail("no keys")
+    assert c.key == "AK2"
+    let d = (fromIni(text, "default") ?? fail("no profile")).ok() ?? fail("no keys")
+    assert d.secret == "S1/x="
+    assert fromIni(text, "missing") == null
+}
