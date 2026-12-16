@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/dovy-crm-logo.png" alt="Dovy CRM" width="520"></p>
+
 # Dovy CRM
 
 A small sales CRM for several products, written in [Dovy](https://dovy.cc) and
@@ -14,7 +16,7 @@ send prospecting emails through Amazon SES.
 - **Activity log** of every email sent or marked as sent.
 
 Dovy CRM is the first real project built with Dovy: see it on
-[dovy.cc](https://dovy.cc/#built-with-dovy). The language, its compiler and
+[dovy.cc](https://dovy.cc/), under "Used by". The language, its compiler and
 Dovy-DB are at [github.com/nassimus26/dovy](https://github.com/nassimus26/dovy).
 
 ## Build and run
