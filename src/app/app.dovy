@@ -94,6 +94,12 @@ fun activity(s: Store, dealId: String, companyId: String, kind: String, what: St
     ]), now())
 }
 
+// Whether the source of an address says Hunter or Apollo checked it.
+pub fun verified(source: String): Bool {
+    let t = source.lower()
+    return t.contains("verified") and not t.contains("not verifi") and not t.contains("unverified")
+}
+
 // Sends one email to one contact of a deal, through the product's SES
 // settings, then logs it and moves the deal on as its template says.
 fun sendOne(s: Store, settings: Settings, req: Request): Response {
@@ -114,6 +120,9 @@ fun sendOne(s: Store, settings: Settings, req: Request): Response {
     }
     if text(contact, "companyId") != text(deal, "companyId") {
         return refusal(400, "this contact is not at the deal's company")
+    }
+    if text(product, "sendTo") == "verified" and not verified(text(contact, "emailSource")) {
+        return refusal(409, "${text(product, "name")} sends to checked addresses only, and Hunter or Apollo did not check $to")
     }
     if not text(contact, "bounced").isEmpty {
         return refusal(409, "an email to $to bounced before: fix the address first")
@@ -258,3 +267,10 @@ pub fun routes(s: Store, settings: Settings): Router = Router()
     .post("/api/send") { req -> sendOne(s, settings, req) }
     .post("/api/send-test") { req -> sendTest(s, settings, req) }
     .use { req, next -> guarded(req, next) }
+
+test "tells checked addresses from the others" {
+    assert verified("Apollo.io 2026-12-16: verified")
+    assert verified("Hunter.io 2026-12-16: verified valid")
+    assert not verified("Hunter.io 2026-12-16: domain accepts all mail, not verifiable")
+    assert not verified("")
+}

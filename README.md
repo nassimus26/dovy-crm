@@ -21,6 +21,8 @@ Dovy-DB are at [github.com/nassimus26/dovy](https://github.com/nassimus26/dovy).
 
 ## Build and run
 
+The quickest way: `./run.sh` builds the Dovy compiler from `../dovy`, builds Dovy CRM and starts it (`./run.sh --import FILE` loads a JSON file first; other options such as `--allow-sending` are passed on).
+
 Dovy CRM uses a checkout of Dovy beside it (`../dovy`) until Dovy-DB is
 published as packages.
 
