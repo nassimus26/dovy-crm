@@ -22,7 +22,7 @@ test "keeps, merges and removes documents in Dovy-DB" {
 test "accepts only known collections and plain ids" {
     assert known("deals")
     assert not known("users")
-    assert validId("cartocrypt--axa")
+    assert validId("acme--example-bank")
     assert not validId("../etc")
     assert not validId("")
 }
