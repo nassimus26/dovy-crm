@@ -1,19 +1,83 @@
 {
   "products": [
-    {"id": "acme-scanner", "name": "Acme Scanner", "link": "https://example.com/acme-scanner", "pitch": "An example product: replace it with yours.", "fromEmail": "", "fromName": "", "sesRegion": "eu-west-3", "sesConfigSet": "", "awsProfile": "default", "dailyLimit": 20}
+    {
+      "id": "acme-scanner",
+      "name": "Acme Scanner",
+      "link": "https://example.com/acme-scanner",
+      "pitch": "An example product: replace it with yours.",
+      "fromEmail": "",
+      "fromName": "",
+      "sesRegion": "eu-west-3",
+      "sesConfigSet": "",
+      "awsProfile": "default",
+      "dailyLimit": 20,
+      "signature": "{Expéditeur}\nAcme Scanner · acme.example\n\nYou got this email because of your role at {Entreprise} (address from {Source}). Reply STOP and I won't write again."
+    }
   ],
   "companies": [
-    {"id": "example-bank", "name": "Example Bank", "sector": "Banking", "priority": "High", "role": "CISO", "why": "An invented company, to try the CRM."},
-    {"id": "example-insurer", "name": "Example Insurer", "sector": "Insurance", "priority": "Medium", "role": "CISO", "why": "An invented company, to try the CRM."}
+    {
+      "id": "example-bank",
+      "name": "Example Bank",
+      "sector": "Banking",
+      "priority": "High",
+      "role": "CISO",
+      "why": "An invented company, to try the CRM."
+    },
+    {
+      "id": "example-insurer",
+      "name": "Example Insurer",
+      "sector": "Insurance",
+      "priority": "Medium",
+      "role": "CISO",
+      "why": "An invented company, to try the CRM."
+    }
   ],
   "contacts": [
-    {"id": "example-bank-jane-doe", "companyId": "example-bank", "first": "Jane", "name": "Jane Doe", "role": "CISO", "email": "jane.doe@example.com", "emailSource": "invented", "optOut": false, "source": "Invented for the example.", "sourceUrl": ""}
+    {
+      "id": "example-bank-jane-doe",
+      "companyId": "example-bank",
+      "first": "Jane",
+      "name": "Jane Doe",
+      "role": "CISO",
+      "email": "jane.doe@example.com",
+      "emailSource": "invented",
+      "optOut": false,
+      "source": "Invented for the example.",
+      "sourceUrl": ""
+    }
   ],
   "deals": [
-    {"id": "acme-scanner--example-bank", "productId": "acme-scanner", "companyId": "example-bank", "stage": "Contact found", "nextStep": "Send email 1", "nextDate": "", "lastContact": "", "notes": ""},
-    {"id": "acme-scanner--example-insurer", "productId": "acme-scanner", "companyId": "example-insurer", "stage": "To research", "nextStep": "Find the contact", "nextDate": "", "lastContact": "", "notes": ""}
+    {
+      "id": "acme-scanner--example-bank",
+      "productId": "acme-scanner",
+      "companyId": "example-bank",
+      "stage": "Contact found",
+      "nextStep": "Send email 1",
+      "nextDate": "",
+      "lastContact": "",
+      "notes": ""
+    },
+    {
+      "id": "acme-scanner--example-insurer",
+      "productId": "acme-scanner",
+      "companyId": "example-insurer",
+      "stage": "To research",
+      "nextStep": "Find the contact",
+      "nextDate": "",
+      "lastContact": "",
+      "notes": ""
+    }
   ],
   "templates": [
-    {"id": "t-acme-1", "order": 1, "productId": "acme-scanner", "name": "Email 1: first contact", "subject": "{Entreprise}: a question", "body": "Hello {Prénom},\n\n[Une phrase personnelle sur {Entreprise}.]\n\nWe make Acme Scanner. Would a 20-minute call be useful?\n\nBest regards,\n[Votre nom]\n\nYou got this email because of your role at {Entreprise} ([source]). Reply STOP and I won't write again.", "setStage": "Email sent", "days": 7}
+    {
+      "id": "t-acme-1",
+      "order": 1,
+      "productId": "acme-scanner",
+      "name": "Email 1: first contact",
+      "subject": "{Entreprise}: a question",
+      "body": "Hello {Prénom},\n\n[Une phrase personnelle sur {Entreprise}.]\n\nWe make Acme Scanner. Would a 20-minute call be useful?\n\nBest regards,",
+      "setStage": "Email sent",
+      "days": 7
+    }
   ]
 }

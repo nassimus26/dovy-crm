@@ -11,7 +11,7 @@ send prospecting emails through Amazon SES.
   address, SES settings and daily sending limit.
 - **Companies, contacts, deals**: a deal is one product offered to one
   company, with a stage, a next step and a next date.
-- **Templates** with placeholders `{Prénom} {Nom} {Entreprise} {Produit} {Lien}`;
+- **Templates** with placeholders `{Prénom} {Nom} {Entreprise} {Produit} {Lien} {Expéditeur} {Source}` ({Lien} lists every presentation link of the product, one per line), and a signature per product (name, links, legal notice) added to every email, so templates do not repeat it;
   sending refuses a message that still holds `[...]` blanks to fill in.
 - **Activity log** of every email sent or marked as sent.
 

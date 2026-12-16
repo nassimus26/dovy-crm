@@ -24,3 +24,11 @@ test "reads a profile of ~/.aws/credentials" {
     assert d.secret == "S1/x="
     assert fromIni(text, "missing") == null
 }
+
+// Worked out apart from Dovy, as above: the address is encoded once in the
+// request and twice in what is signed.
+test "signs a suppression-list lookup as AWS does" {
+    let c = Credentials("AKIDEXAMPLE", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", "")
+    let (auth, _) = authorize(c, "eu-west-3", "ses", "email.eu-west-3.amazonaws.com", "GET", "/v2/email/suppression/addresses/a%2540b.com", "", "20261216T140501Z", "20261216")
+    assert auth.endsWith("Signature=bd022de843bbb18242dab618fdb7f3b945ce68c67aa1ec2e7494efc345cc2d6c")
+}

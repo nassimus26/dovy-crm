@@ -71,7 +71,7 @@ dialog::backdrop{background:#0008}
 <body>
 <header>
  <div class="top">
-  <h1>dual<b>crm</b></h1><span id="sendstate" class="pill"></span>
+  <h1>dovy<b>crm</b></h1><span id="sendstate" class="pill"></span>
   <select id="prod" aria-label="Product"></select>
   <button class="go" id="newco">New company</button>
  </div>
@@ -139,15 +139,15 @@ function renderBoard(){
 }
 function renderTpl(){
  const ts=[...S.templates.values()].filter(t=>prod==='all'||t.productId===prod).sort((a,b)=>(a.order||0)-(b.order||0));
- return `<p class="sub">Placeholders: {Prénom} {Nom} {Entreprise} {Produit} {Lien}. "Mark as sent" moves the deal to the stage below and sets the next date.</p>
+ return `<p class="sub">Placeholders: {Prénom} {Nom} {Entreprise} {Produit} {Lien} {Expéditeur} {Source}. The product\'s signature (under Products) is added after the body, so templates don\'t repeat it. "Mark as sent" moves the deal to the stage below and sets the next date.</p>
  ${ts.map(t=>`<section class="box" data-t="${esc(t.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(t.name)}"></label><label>Product<select data-f="productId">${[...S.products.values()].map(p=>`<option value="${esc(p.id)}"${p.id===t.productId?' selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label>After sending, stage<select data-f="setStage">${STAGES.map(s=>`<option${s===t.setStage?' selected':''}>${esc(s)}</option>`).join('')}</select></label><label>Next step in days (0 = none)<input data-f="days" type="number" min="0" value="${esc(t.days??0)}"></label></div>
  <label>Subject<input data-f="subject" value="${esc(t.subject)}"></label><label>Body<textarea data-f="body" rows="12">${esc(t.body)}</textarea></label>
  <div class="row" style="margin-top:8px"><button class="go" data-save>Save</button><button data-del>Delete</button></div></section>`).join('')}
  <button class="go" id="newtpl">New template</button>`;
 }
 function renderProds(){
- return `${[...S.products.values()].map(p=>`<section class="box" data-p="${esc(p.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(p.name)}"></label><label>Presentation link<input data-f="link" value="${esc(p.link)}"></label><label>Sender address<input data-f="fromEmail" type="email" value="${esc(p.fromEmail)}" placeholder="contact@…"></label><label>Sender name<input data-f="fromName" value="${esc(p.fromName)}"></label><label>SES region<input data-f="sesRegion" value="${esc(p.sesRegion||'eu-west-3')}"></label><label>SES configuration set<input data-f="sesConfigSet" value="${esc(p.sesConfigSet)}"></label><label>AWS profile<input data-f="awsProfile" value="${esc(p.awsProfile||'default')}"></label><label>Emails a day at most<input data-f="dailyLimit" type="number" min="1" value="${esc(p.dailyLimit||20)}"></label></div><label>Pitch<textarea data-f="pitch">${esc(p.pitch)}</textarea></label><div class="row" style="margin-top:8px"><button class="go" data-save>Save</button><span class="sub">${[...S.deals.values()].filter(d=>d.productId===p.id).length} deals · ${[...(S.sends?.values()||[])].filter(x=>x.productId===p.id&&String(x.at).startsWith(status.today)).length} emails sent today</span></div></section>`).join('')}
- <section class="box"><h3>Add a product</h3><div class="grid"><label>Name<input id="np-name"></label><label>Presentation link<input id="np-link" placeholder="https://"></label></div><label>Pitch<textarea id="np-pitch"></textarea></label>
+ return `${[...S.products.values()].map(p=>`<section class="box" data-p="${esc(p.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(p.name)}"></label><label>Sender address<input data-f="fromEmail" type="email" value="${esc(p.fromEmail)}" placeholder="contact@…"></label><label>Sender name<input data-f="fromName" value="${esc(p.fromName)}"></label><label>SES region<input data-f="sesRegion" value="${esc(p.sesRegion||'eu-west-3')}"></label><label>SES configuration set<input data-f="sesConfigSet" value="${esc(p.sesConfigSet)}"></label><label>AWS profile<input data-f="awsProfile" value="${esc(p.awsProfile||'default')}"></label><label>Test address (your own)<input data-f="testEmail" type="email" value="${esc(p.testEmail)}" placeholder="you@…"></label><label>Emails a day at most<input data-f="dailyLimit" type="number" min="1" value="${esc(p.dailyLimit||20)}"></label></div><label>Presentation links, one per line, such as "English: https://…" (all of them go where {Lien} is)<textarea data-f="link" rows="3">${esc(p.link)}</textarea></label><label>Pitch<textarea data-f="pitch">${esc(p.pitch)}</textarea></label><label>Signature, added to every email (name, links, legal notice)<textarea data-f="signature" rows="6">${esc(p.signature)}</textarea></label><div class="row" style="margin-top:8px"><button class="go" data-save>Save</button><span class="sub">${[...S.deals.values()].filter(d=>d.productId===p.id).length} deals · ${[...(S.sends?.values()||[])].filter(x=>x.productId===p.id&&String(x.at).startsWith(status.today)).length} emails sent today</span></div></section>`).join('')}
+ <section class="box"><h3>Add a product</h3><div class="grid"><label>Name<input id="np-name"></label></div><label>Presentation links, one per line<textarea id="np-link" rows="2" placeholder="https://"></textarea></label><label>Pitch<textarea id="np-pitch"></textarea></label>
  <label style="margin-top:8px"><span>Also open a deal for every company already in the CRM</span><select id="np-all"><option value="no">No</option><option value="yes">Yes</option></select></label>
  <button class="go" id="np-add" style="margin-top:8px">Add product</button></section>`;
 }
@@ -163,10 +163,12 @@ function render(){
 }
 
 // ---------- deal drawer ----------
+// Several presentation links (one per line) go in as a list.
+function links(v){const ls=String(v||'').split('\n').map(x=>x.trim()).filter(Boolean);return ls.length<2?(ls[0]||''):'\n'+ls.map(x=>'- '+x).join('\n')}
 function fill(t,d,ct){
  const c=co(d),p=S.products.get(d.productId)||{};
- const r={'{Prénom}':ct?.first||(ct?.name||'').split(' ')[0]||'','{Nom}':ct?.name||'','{Entreprise}':c.name,'{Produit}':p.name||'','{Lien}':p.link||''};
- return s=>String(s||'').replace(/\{(Prénom|Nom|Entreprise|Produit|Lien)\}/g,m=>r[m]);
+ const r={'{Prénom}':ct?.first||(ct?.name||'').split(' ')[0]||'','{Nom}':ct?.name||'','{Entreprise}':c.name,'{Produit}':p.name||'','{Lien}':links(p.link),'{Expéditeur}':p.fromName||'[Votre nom]','{Source}':(ct?.emailSource||'').split(/[ :]/)[0]||'[source]'};
+ return s=>String(s||'').replace(/\{(Prénom|Nom|Entreprise|Produit|Lien|Expéditeur|Source)\}/g,m=>r[m]);
 }
 function drawer(){
  const d=S.deals.get(openId);const dr=$('#drawer');
@@ -194,11 +196,14 @@ function drawer(){
  <div class="row"><label class="row" style="color:var(--ink)"><input type="checkbox" data-k="optOut" style="width:22px;min-height:22px"${x.optOut?' checked':''}> Asked not to be contacted</label>${/^https:\/\//.test(x.sourceUrl||'')?`<a href="${esc(x.sourceUrl)}" target="_blank" rel="noopener">Public source</a>`:''}<button data-delct>Remove</button></div></div>`).join('')||'<p class="sub">No contact yet. Role to reach: '+esc(c.role||'RSSI / CISO')+'</p>'}
  <button id="addct">Add a contact</button></section>
  <section class="box"><h3>Write an email</h3>
- ${ts.length?`<div class="grid"><label>Template<select id="ctpl">${ts.map(x=>`<option value="${esc(x.id)}"${x.id===compose.t?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label><label>To<select id="cct">${cts.map(x=>`<option value="${esc(x.id)}"${x.id===compose.c?' selected':''}>${esc(x.name||'(no name)')}${x.email?'':' (no email)'}</option>`).join('')||'<option value="">No contact</option>'}</select></label></div>
- ${ct?.optOut?'<p class="note">This person asked not to be contacted. Do not send.</p>':''}
+ ${ts.length?`<div class="grid"><label>Template<select id="ctpl">${ts.map(x=>`<option value="${esc(x.id)}"${x.id===compose.t?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label><label>To<select id="cct">${cts.map(x=>`<option value="${esc(x.id)}"${x.id===compose.c?' selected':''}>${esc(x.name||'(no name)')}${x.email?'':' (no email)'}${x.bounced?' (bounced)':''}</option>`).join('')||'<option value="">No contact</option>'}</select></label></div>
+ ${ct?.optOut?'<p class="note">This person asked not to be contacted. Do not send.</p>':''}${ct?.bounced?'<p class="note">An email to this address bounced ('+esc(ct.bounced)+'). Fix the address before sending.</p>':''}
  <label>To address<input id="mto" readonly value="${esc(ct?.email||'')}"></label>
- ${dft?`<p class="note">Saved draft${dft.note?': '+esc(dft.note):''}. <button data-nodraft>Use the template instead</button></p>`:''}<label>Subject<input id="msub" value="${esc(dft?dft.subject:f(t?.subject))}"></label><label>Body<textarea id="mbody" rows="14">${esc(dft?dft.body:f(t?.body))}</textarea></label>
- <div class="row" style="margin-top:8px"><button id="cpsub">Copy subject</button><button id="cpbody">Copy body</button><button id="sent"${ct?.optOut?' disabled':''}>Mark as sent</button><button class="go" id="ses"${ct?.optOut||!status.sending?' disabled':''}>Send with Amazon SES</button></div>
+ ${dft?`<p class="note">Saved draft${dft.note?': '+esc(dft.note):''}. <button data-nodraft>Use the template instead</button></p>`:''}<label>Subject<input id="msub" value="${esc(dft?dft.subject:f(t?.subject))}"></label><label>Body<textarea id="mbody" rows="14">${esc(dft?dft.body:f(t?.body)+(S.products.get(d.productId)?.signature?'\n\n'+f(S.products.get(d.productId).signature):''))}</textarea></label>
+ <div class="row" style="margin-top:8px"><button id="prev">Preview</button><button id="cpsub">Copy subject</button><button id="cpbody">Copy body</button><button id="sent"${ct?.optOut?' disabled':''}>Mark as sent</button><button class="go" id="ses"${ct?.optOut||!status.sending?' disabled':''}>Send with Amazon SES</button></div>
+ <div id="mprev"></div>
+ <div class="row" style="margin-top:8px"><button id="tme"${!status.sending?' disabled':''}>Send a test to me</button><button id="tbounce"${!status.sending?' disabled':''}>Test a bounce</button></div>
+ <p class="sub">A test goes to the test address under Products with [TEST] in the subject; it is not logged and does not move the deal. "Test a bounce" sends to Amazon's address that always bounces (bounce@simulator.amazonses.com, it does not hurt your reputation): the bounce notice should then arrive in the sender's mailbox.</p>
  <p class="sub">${status.sending?'Send with Amazon SES sends it now, from '+esc(S.products.get(d.productId)?.fromEmail||'(no sender set under Products)')+', logs it and moves the deal to "'+esc(t?.setStage)+'".':'Sending is off: start dovy-crm with --allow-sending to send from here.'} Or copy it into your mailbox, send it, and press Mark as sent.</p>`:'<p class="sub">No template for this product yet: add one under Email templates.</p>'}
  </section>
  <section class="box"><h3>Activity</h3><div class="row"><select id="atype" style="width:auto"><option>Note</option><option>Call</option><option>Meeting</option><option>Email received</option><option>LinkedIn</option></select><input id="atext" placeholder="What happened" style="flex:1 1 200px;width:auto"><button id="aadd">Add</button></div>
@@ -230,6 +235,11 @@ $('#drawer').addEventListener('click',async e=>{
   const n=+t.days||0;await upd('deals',d.id,{stage:t.setStage||d.stage,lastContact:day(),nextDate:n?day(n):'',nextStep:n?'Follow up if no answer':'Wait for an answer',draft:null});toast('Logged')}
  if(b.id==='ses'){const ct=S.contacts.get(compose.c);if(!ct)return;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Press again to send to '+(ct.email||'?');return}
   b.disabled=true;b.textContent='Sending…';try{await call('POST','/api/send',{dealId:d.id,contactId:ct.id,templateId:compose.t||'',subject:$('#msub').value,body:$('#mbody').value});toast('Sent to '+ct.email);await refresh()}catch(err){toast(err.message);b.disabled=false;b.textContent='Send with Amazon SES';delete b.dataset.sure}}
+ if(b.id==='prev'){const pv=$('#mprev');if(pv.innerHTML){pv.innerHTML='';return}const p=S.products.get(d.productId)||{},ct=S.contacts.get(compose.c)||{};
+  const link=t=>esc(t).replace(/https?:\/\/[^\s<]+/g,u=>`<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+  pv.innerHTML=`<section class="box" style="margin-top:10px;background:#fff;color:#111"><p style="margin:0;color:#555">From: ${esc(p.fromName||'')} &lt;${esc(p.fromEmail||'(no sender set)')}&gt;<br>To: ${esc(ct.name||'')} &lt;${esc(ct.email||'(no email)')}&gt;<br>Subject: <b style="color:#111">${esc($('#msub').value)}</b></p><hr><div style="white-space:pre-wrap;font-family:Arial,sans-serif;font-size:15px;line-height:1.45">${link($('#mbody').value)}</div></section>`}
+ if(b.id==='tme'||b.id==='tbounce'){const kind=b.id==='tbounce'?'bounce':'me',old=b.textContent;b.disabled=true;b.textContent='Sending…';
+  try{const r=await call('POST','/api/send-test',{productId:d.productId,kind,subject:$('#msub').value,body:$('#mbody').value});toast(kind==='bounce'?'Sent to the bounce test address: the bounce notice should reach '+(S.products.get(d.productId)?.fromEmail||'the sender')+' within a few minutes':'Test sent to '+r.to)}catch(err){toast(err.message)}b.disabled=false;b.textContent=old}
  if(b.id==='aadd'){const tx=$('#atext').value.trim();if(!tx)return;await log(d.id,$('#atype').value,tx);if($('#atype').value!=='Note')upd('deals',d.id,{lastContact:day()})}
  if(b.id==='deldeal'){if(b.dataset.sure){db.collection('deals').doc(d.id).delete().catch(fail);openId=null;drawer()}else{b.dataset.sure=1;b.textContent='Press again to delete'}}
 });

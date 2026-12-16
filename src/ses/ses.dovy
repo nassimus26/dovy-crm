@@ -72,14 +72,19 @@ pub fun stamps(at: Instant): (String, String) {
 
 // The Authorization header of a POST of `body` to `path` on `host`,
 // signed with Signature Version 4 for `service` in `region`.
-pub fun authorization(c: Credentials, region: String, service: String, host: String, path: String, body: String, amzDate: String, day: String): (String, String) {
+pub fun authorization(c: Credentials, region: String, service: String, host: String, path: String, body: String, amzDate: String, day: String): (String, String) =
+    authorize(c, region, service, host, "POST", path, body, amzDate, day)
+
+// The same for any method; `canonicalPath` is the path as AWS signs it
+// (each segment encoded twice, as AWS asks for every service but S3).
+pub fun authorize(c: Credentials, region: String, service: String, host: String, method: String, canonicalPath: String, body: String, amzDate: String, day: String): (String, String) {
     var names = "content-type;host;x-amz-date"
     var lines = "content-type:application/json\nhost:$host\nx-amz-date:$amzDate\n"
     if not c.token.isEmpty {
         names = "$names;x-amz-security-token"
         lines = "${lines}x-amz-security-token:${c.token}\n"
     }
-    let canonical = "POST\n$path\n\n$lines\n$names\n${crypto.sha256(body.bytes()).hex()}"
+    let canonical = "$method\n$canonicalPath\n\n$lines\n$names\n${crypto.sha256(body.bytes()).hex()}"
     let scope = "$day/$region/$service/aws4_request"
     let toSign = "AWS4-HMAC-SHA256\n$amzDate\n$scope\n${crypto.sha256(canonical.bytes()).hex()}"
     let kDate = crypto.hmac("AWS4${c.secret}".bytes(), day.bytes())
@@ -138,5 +143,42 @@ pub fun send(c: Credentials, region: String, configurationSet: String, m: Messag
     return match parsed?.get("MessageId") {
         JsonValue.Str(id) -> Ok(id)
         else -> Ok("")
+    }
+}
+
+// Whether `email` is on the account's suppression list (an address that
+// bounced or complained before): the reason ("BOUNCE" or "COMPLAINT"), or
+// null when it is not listed.
+pub fun suppressed(c: Credentials, region: String, email: String): Result<String?, SesError> {
+    let now = Instant.now()
+    let host = "email.$region.amazonaws.com"
+    let once = http.percentEncode(email.trim().lower())
+    let path = "/v2/email/suppression/addresses/$once"
+    let canonicalPath = "/v2/email/suppression/addresses/${http.percentEncode(once)}"
+    let (day, amzDate) = stamps(now)
+    let (auth, _) = authorize(c, region, "ses", host, "GET", canonicalPath, "", amzDate, day)
+    var headers = Headers()
+        .with("Content-Type", "application/json")
+        .with("X-Amz-Date", amzDate)
+        .with("Authorization", auth)
+    if not c.token.isEmpty {
+        headers = headers.with("X-Amz-Security-Token", c.token)
+    }
+    let base = os.env("DOVY_CRM_SES_ENDPOINT") ?? "https://$host"
+    let answer = match http.send("GET", "$base$path", Bytes.empty(), headers, http2 = false, timeout = 30s) {
+        Ok(r) -> r
+        Err(e) -> return Err(SesError("cannot reach Amazon SES: ${e.message}"))
+    }
+    let text = answer.bodyText().ok() ?? ""
+    if answer.status == 404 {
+        return Ok(null)
+    }
+    if answer.status != 200 {
+        return Err(SesError("Amazon SES did not answer about $email (${answer.status}): $text"))
+    }
+    let parsed = json.parse(text).ok()
+    return match parsed?.get("SuppressedDestination")?.get("Reason") {
+        JsonValue.Str(r) -> Ok(r)
+        else -> Ok("LISTED")
     }
 }

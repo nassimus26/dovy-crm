@@ -2,7 +2,7 @@
 //   dovy run tools/fake_ses.dovy
 //   DOVY_CRM_SES_ENDPOINT=http://127.0.0.1:9911 AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=y ./target/release/dovy_crm --allow-sending
 // It answers every SendEmail with a made-up message id and prints what
-// it received.
+// it received; addresses containing "bounced" are on its suppression list.
 
 import http.{Request, Response, Router, Server}
 
@@ -11,6 +11,11 @@ fun main(): Result<Unit> {
         print("SendEmail, ${req.header("authorization")?.split(",")?.first ?? "no signature"}")
         print(req.bodyText().ok() ?? "")
         Response.jsonText("{\"MessageId\":\"fake-0001\"}")
+    }.get("/v2/email/suppression/addresses/{a}") { req ->
+        // Addresses with "bounced" in them are on the suppression list.
+        let a = req.param("a") ?? ""
+        print("GetSuppressedDestination $a")
+        if a.contains("bounced") then Response.jsonText("{\"SuppressedDestination\":{\"EmailAddress\":\"$a\",\"Reason\":\"BOUNCE\"}}") else Response.jsonText("{}", 404)
     }
     print("fake SES on http://127.0.0.1:9911")
     Server(host = "127.0.0.1", port = 9911).serveUntilShutdown(router)?

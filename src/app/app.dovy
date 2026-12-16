@@ -115,6 +115,9 @@ fun sendOne(s: Store, settings: Settings, req: Request): Response {
     if text(contact, "companyId") != text(deal, "companyId") {
         return refusal(400, "this contact is not at the deal's company")
     }
+    if not text(contact, "bounced").isEmpty {
+        return refusal(409, "an email to $to bounced before: fix the address first")
+    }
     if to.isEmpty or not to.contains("@") {
         return refusal(400, "this contact has no email address")
     }
@@ -143,6 +146,17 @@ fun sendOne(s: Store, settings: Settings, req: Request): Response {
         Ok(c) -> c
         Err(e) -> return refusal(500, e.message)
     }
+    let region = if text(product, "sesRegion").isEmpty then "eu-west-3" else text(product, "sesRegion")
+    // An address that bounced or complained before is never written to
+    // again: it would hurt the sender's reputation.
+    match ses.suppressed(creds, region, to) {
+        Ok(reason) -> if reason != null {
+            _ = s.patch("contacts", text(contact, "id"), JsonValue.Object([JsonMember("bounced", JsonValue.Str(reason))]), now())
+            activity(s, text(deal, "id"), text(deal, "companyId"), "Not sent", "$to is on Amazon SES's suppression list ($reason): it bounced or complained before")
+            return refusal(409, "$to bounced or complained before (Amazon SES suppression list): not sent")
+        }
+        Err(e) -> return refusal(502, "cannot check the address against the bounce list: ${e.message}")
+    }
     let m = Message(
         from = Address(from, text(product, "fromName")),
         to = [Address(to, text(contact, "name"))],
@@ -151,7 +165,6 @@ fun sendOne(s: Store, settings: Settings, req: Request): Response {
         replyTo = Address(from, text(product, "fromName")),
         headers = [("List-Unsubscribe", "<mailto:$from?subject=STOP>")],
     )
-    let region = if text(product, "sesRegion").isEmpty then "eu-west-3" else text(product, "sesRegion")
     let messageId = match ses.send(creds, region, text(product, "sesConfigSet"), m) {
         Ok(id) -> id
         Err(e) -> return refusal(502, e.message)
@@ -180,6 +193,52 @@ fun sendOne(s: Store, settings: Settings, req: Request): Response {
     return Response.jsonText(JsonValue.Object([JsonMember("messageId", JsonValue.Str(messageId))]).show())
 }
 
+// Sends the email as written to the product's test address, or to Amazon's
+// test address that always bounces, without logging it or moving a deal:
+// to see the email as a client gets it, and to check that bounces come
+// back to the sender address.
+fun sendTest(s: Store, settings: Settings, req: Request): Response {
+    if not settings.sending {
+        return refusal(403, "Sending is off. Start dovy-crm with --allow-sending to send emails.")
+    }
+    let body = bodyOf(req) ?? return refusal(400, "the body is not JSON")
+    let product = s.get("products", text(body, "productId")) ?? return refusal(404, "no such product")
+    let subject = text(body, "subject").trim()
+    let content = text(body, "body")
+    if subject.isEmpty or content.trim().isEmpty {
+        return refusal(400, "the email has no subject or no text")
+    }
+    let from = text(product, "fromEmail").trim()
+    if from.isEmpty {
+        return refusal(400, "set the sender address of ${text(product, "name")} under Products first")
+    }
+    let to = match text(body, "kind") {
+        "bounce" -> "bounce@simulator.amazonses.com"
+        else -> text(product, "testEmail").trim()
+    }
+    if to.isEmpty or not to.contains("@") {
+        return refusal(400, "set a test address (your own email) for ${text(product, "name")} under Products first")
+    }
+    let profile = if text(product, "awsProfile").isEmpty then "default" else text(product, "awsProfile")
+    let creds = match ses.credentials(profile) {
+        Ok(c) -> c
+        Err(e) -> return refusal(500, e.message)
+    }
+    let m = Message(
+        from = Address(from, text(product, "fromName")),
+        to = [Address(to, "")],
+        subject = "[TEST] $subject",
+        text = content,
+        replyTo = Address(from, text(product, "fromName")),
+        headers = [("List-Unsubscribe", "<mailto:$from?subject=STOP>")],
+    )
+    let region = if text(product, "sesRegion").isEmpty then "eu-west-3" else text(product, "sesRegion")
+    return match ses.send(creds, region, text(product, "sesConfigSet"), m) {
+        Ok(id) -> Response.jsonText(JsonValue.Object([JsonMember("messageId", JsonValue.Str(id)), JsonMember("to", JsonValue.Str(to))]).show())
+        Err(e) -> refusal(502, e.message)
+    }
+}
+
 // Every change must carry the header the page sends: a page of another
 // site cannot add it without the browser asking first, which this server
 // never allows.
@@ -197,4 +256,5 @@ pub fun routes(s: Store, settings: Settings): Router = Router()
     .patch("/api/doc/{coll}/{id}") { req -> patch(s, req) }
     .delete("/api/doc/{coll}/{id}") { req -> remove(s, req) }
     .post("/api/send") { req -> sendOne(s, settings, req) }
+    .post("/api/send-test") { req -> sendTest(s, settings, req) }
     .use { req, next -> guarded(req, next) }
