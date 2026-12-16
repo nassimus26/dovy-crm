@@ -43,20 +43,17 @@ data or send email through it.
 
 ## Sending through Amazon SES
 
-Use SES, not SNS: SNS only emails addresses that subscribed to a topic and
-clicked a confirmation link.
-
 1. **Verify the domain** in the SES console (Configuration > Identities >
    Create identity > Domain), in the region you will send from (for example
    `eu-west-3`, Paris). Add the three DKIM CNAME records it gives you to the
    domain's DNS. Add an SPF record that includes `amazonses.com` and a DMARC
    record (`v=DMARC1; p=none; rua=mailto:...` to start).
 2. **Keep each product separate**: give each product its own identity and its
-   own configuration set (for example `cartocrypt-outreach`), so the bounces
+   own configuration set (for example `myproduct-outreach`), so the bounces
    and complaints of one product never harm another product's sending.
 3. **Configuration set**: turn on the account-level suppression list for
-   bounces and complaints, and add an event destination that sends bounce and
-   complaint events to an SNS topic you subscribe to by email.
+   bounces and complaints, and add an event destination that alerts you to
+   bounces and complaints.
 4. **Leave the sandbox**: a new SES account can only send to verified
    addresses. Ask for production access (Account dashboard > Request
    production access) and describe the use: a few personal B2B emails a day,
