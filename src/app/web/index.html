@@ -175,8 +175,9 @@ function drawer(){
  const acts=[...S.activities.values()].filter(a=>a.dealId===d.id).sort((a,b)=>a.at<b.at?1:-1);
  const ts=[...S.templates.values()].filter(t=>t.productId===d.productId).sort((a,b)=>(a.order||0)-(b.order||0));
  if(!compose.t||!S.templates.has(compose.t))compose.t=ts[0]?.id;
- if(!compose.c||!cts.some(x=>x.id===compose.c))compose.c=(cts.find(x=>x.email&&!x.optOut)||cts[0])?.id;
+ if(!compose.c||!cts.some(x=>x.id===compose.c))compose.c=(d.draft?.contactId&&cts.some(x=>x.id===d.draft.contactId)?d.draft.contactId:(cts.find(x=>x.email&&!x.optOut)||cts[0])?.id);
  const t=S.templates.get(compose.t),ct=S.contacts.get(compose.c);
+ const dft=d.draft?.body&&!compose.noDraft&&(!d.draft.contactId||d.draft.contactId===compose.c)?d.draft:null;
  const f=t?fill(t,d,ct):s=>s;
  dr.innerHTML=`<button class="x" id="close">Close</button>
  <h2 style="margin:0;font-size:30px;line-height:1.1">${esc(c.name)}</h2>
@@ -196,7 +197,7 @@ function drawer(){
  ${ts.length?`<div class="grid"><label>Template<select id="ctpl">${ts.map(x=>`<option value="${esc(x.id)}"${x.id===compose.t?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label><label>To<select id="cct">${cts.map(x=>`<option value="${esc(x.id)}"${x.id===compose.c?' selected':''}>${esc(x.name||'(no name)')}${x.email?'':' (no email)'}</option>`).join('')||'<option value="">No contact</option>'}</select></label></div>
  ${ct?.optOut?'<p class="note">This person asked not to be contacted. Do not send.</p>':''}
  <label>To address<input id="mto" readonly value="${esc(ct?.email||'')}"></label>
- <label>Subject<input id="msub" value="${esc(f(t?.subject))}"></label><label>Body<textarea id="mbody" rows="14">${esc(f(t?.body))}</textarea></label>
+ ${dft?`<p class="note">Saved draft${dft.note?': '+esc(dft.note):''}. <button data-nodraft>Use the template instead</button></p>`:''}<label>Subject<input id="msub" value="${esc(dft?dft.subject:f(t?.subject))}"></label><label>Body<textarea id="mbody" rows="14">${esc(dft?dft.body:f(t?.body))}</textarea></label>
  <div class="row" style="margin-top:8px"><button id="cpsub">Copy subject</button><button id="cpbody">Copy body</button><button id="sent"${ct?.optOut?' disabled':''}>Mark as sent</button><button class="go" id="ses"${ct?.optOut||!status.sending?' disabled':''}>Send with Amazon SES</button></div>
  <p class="sub">${status.sending?'Send with Amazon SES sends it now, from '+esc(S.products.get(d.productId)?.fromEmail||'(no sender set under Products)')+', logs it and moves the deal to "'+esc(t?.setStage)+'".':'Sending is off: start dovy-crm with --allow-sending to send from here.'} Or copy it into your mailbox, send it, and press Mark as sent.</p>`:'<p class="sub">No template for this product yet: add one under Email templates.</p>'}
  </section>
@@ -213,7 +214,7 @@ $('#drawer').addEventListener('change',e=>{
  if(el.dataset.d){const v={[el.dataset.d]:el.value};if(el.dataset.d==='stage')log(d.id,'Stage',d.stage+' → '+el.value);upd('deals',d.id,v)}
  else if(el.dataset.c)upd('companies',d.companyId,{[el.dataset.c]:el.value});
  else if(el.dataset.k){const id=el.closest('[data-ct]').dataset.ct;upd('contacts',id,{[el.dataset.k]:el.type==='checkbox'?el.checked:el.value.trim()});if(el.dataset.k==='optOut'&&el.checked)log(d.id,'Opt-out',(S.contacts.get(id)?.name||'')+' asked not to be contacted')}
- else if(el.id==='ctpl'){compose.t=el.value;drawer()}
+ else if(el.id==='ctpl'){compose.t=el.value;compose.noDraft=true;drawer()}
  else if(el.id==='cct'){compose.c=el.value;drawer()}
 });
 $('#drawer').addEventListener('click',async e=>{
@@ -221,11 +222,12 @@ $('#drawer').addEventListener('click',async e=>{
  if(b.id==='close'){openId=null;drawer();return}
  if(!d)return;
  if(b.id==='addct'){const id=d.companyId+'-'+Date.now().toString(36);await put('contacts',id,{id,companyId:d.companyId,name:'',role:co(d).role||'RSSI / CISO',email:'',emailSource:'',source:'',optOut:false})}
+ if(b.hasAttribute('data-nodraft')){compose.noDraft=true;drawer();return}
  if(b.hasAttribute('data-delct')){const id=b.closest('[data-ct]').dataset.ct;db.collection('contacts').doc(id).delete().catch(fail)}
  if(b.id==='cpsub'||b.id==='cpbody'){try{await navigator.clipboard.writeText($(b.id==='cpsub'?'#msub':'#mbody').value);toast('Copied')}catch{toast('Copy refused: select the text and copy it')}}
  if(b.id==='sent'){const t=S.templates.get(compose.t),ct=S.contacts.get(compose.c);if(!t||!ct||ct.optOut)return;if(!ct.email)return toast('Add this contact\'s email first');
   await log(d.id,'Email sent',$('#msub').value+' → '+ct.name+' <'+ct.email+'>');
-  const n=+t.days||0;await upd('deals',d.id,{stage:t.setStage||d.stage,lastContact:day(),nextDate:n?day(n):'',nextStep:n?'Follow up if no answer':'Wait for an answer'});toast('Logged')}
+  const n=+t.days||0;await upd('deals',d.id,{stage:t.setStage||d.stage,lastContact:day(),nextDate:n?day(n):'',nextStep:n?'Follow up if no answer':'Wait for an answer',draft:null});toast('Logged')}
  if(b.id==='ses'){const ct=S.contacts.get(compose.c);if(!ct)return;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Press again to send to '+(ct.email||'?');return}
   b.disabled=true;b.textContent='Sending…';try{await call('POST','/api/send',{dealId:d.id,contactId:ct.id,templateId:compose.t||'',subject:$('#msub').value,body:$('#mbody').value});toast('Sent to '+ct.email);await refresh()}catch(err){toast(err.message);b.disabled=false;b.textContent='Send with Amazon SES';delete b.dataset.sure}}
  if(b.id==='aadd'){const tx=$('#atext').value.trim();if(!tx)return;await log(d.id,$('#atype').value,tx);if($('#atype').value!=='Note')upd('deals',d.id,{lastContact:day()})}
