@@ -1,7 +1,7 @@
 # Dovy CRM
 
 A small sales CRM for several products, written in [Dovy](https://dovy.cc) and
-kept in an embedded [Dovy-DB](https://github.com/nassimus26/dovy) database. It
+kept in an embedded [Dovy-DB](https://github.com/nassimus26/dovy/tree/main/db) database. It
 runs on your own computer, serves its page on `http://127.0.0.1:8411`, and can
 send prospecting emails through Amazon SES.
 
@@ -12,6 +12,10 @@ send prospecting emails through Amazon SES.
 - **Templates** with placeholders `{Prénom} {Nom} {Entreprise} {Produit} {Lien}`;
   sending refuses a message that still holds `[...]` blanks to fill in.
 - **Activity log** of every email sent or marked as sent.
+
+Dovy CRM is the first real project built with Dovy: see it on
+[dovy.cc](https://dovy.cc/#built-with-dovy). The language, its compiler and
+Dovy-DB are at [github.com/nassimus26/dovy](https://github.com/nassimus26/dovy).
 
 ## Build and run
 
