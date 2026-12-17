@@ -116,6 +116,7 @@ tr.sel{background:light-dark(#dcebfa,#1a4673)}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--sea);color:#fff;padding:10px 16px;border-radius:8px;display:none;z-index:9}
 dialog{border:0;border-radius:12px;background:var(--bg);color:var(--ink);width:min(520px,94vw);padding:20px}
 dialog::backdrop{background:#0008}
+dialog.pv{width:min(760px,96vw);max-height:90vh;overflow:auto;background:#fff;color:#111}dialog.pv .pvh{color:#555;margin:0}dialog.pv .pvb{white-space:pre-wrap;font-family:Arial,sans-serif;font-size:15px;line-height:1.45}
 .note{background:light-dark(#fff3f6,#3a1526);border-left:3px solid var(--pink);padding:8px 12px;border-radius:6px;font-size:14px}
 @media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut)}.stack td:empty{display:none}}
 </style>
@@ -142,6 +143,7 @@ dialog::backdrop{background:#0008}
 <div id="split" role="separator" aria-orientation="vertical" aria-label="Resize the deal panel" tabindex="0" title="Drag to resize, double-click to reset"></div>
 <aside id="drawer" aria-label="Deal"></aside>
 <dialog id="dlg"></dialog>
+<dialog id="pvdlg" class="pv"></dialog>
 <div id="toast" role="status"></div>
 <script>
 {
@@ -240,7 +242,7 @@ function renderProds(){
  const ps=[...S.products.values()];
  if(prodSel!=='new'&&!ps.some(p=>p.id===prodSel))prodSel=ps[0]?.id||'new';
  return `${picker('data-ptab',ps.map(p=>({id:p.id,label:p.name||'(no name)'})),prodSel,`<button data-ptab="new" aria-pressed="${prodSel==='new'}">+ New product</button>`)}
- ${ps.filter(p=>p.id===prodSel).map(p=>`<section class="box" data-p="${esc(p.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(p.name)}"></label><label>Sender address<input data-f="fromEmail" type="email" value="${esc(p.fromEmail)}" placeholder="contact@…"></label><label>Sender name<input data-f="fromName" value="${esc(p.fromName)}"></label><label>Test address (your own)<input data-f="testEmail" type="email" value="${esc(p.testEmail)}" placeholder="you@…"></label><label>Send to<select data-f="sendTo"><option value="all"${p.sendTo!=='verified'?' selected':''}>All addresses</option><option value="verified"${p.sendTo==='verified'?' selected':''}>Checked addresses only</option></select></label><label>Emails a day at most (0 = no limit)<input data-f="dailyLimit" type="number" min="0" value="${esc(p.dailyLimit??0)}"></label></div>
+ ${ps.filter(p=>p.id===prodSel).map(p=>`<section class="box" data-p="${esc(p.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(p.name)}"></label><label>Sender address<input data-f="fromEmail" type="email" value="${esc(p.fromEmail)}" placeholder="contact@…"></label><label>Sender name<input data-f="fromName" value="${esc(p.fromName)}"></label><label>Test address (your own, for every product)<input id="testmail-g" type="email" value="${esc(testAddr(p))}" placeholder="you@…"></label><label>Send to<select data-f="sendTo"><option value="all"${p.sendTo!=='verified'?' selected':''}>All addresses</option><option value="verified"${p.sendTo==='verified'?' selected':''}>Checked addresses only</option></select></label><label>Emails a day at most (0 = no limit)<input data-f="dailyLimit" type="number" min="0" value="${esc(p.dailyLimit??0)}"></label></div>
  ${fold('sending',`<span class="sub">Amazon SES settings: ${esc(p.sesRegion||'eu-west-3')} · ${esc(p.sesConfigSet||'no configuration set')} · profile ${esc(p.awsProfile||'default')}</span>`,`<div class="grid"><label>SES region<input data-f="sesRegion" value="${esc(p.sesRegion||'eu-west-3')}"></label><label>SES configuration set<input data-f="sesConfigSet" value="${esc(p.sesConfigSet)}"></label><label>AWS profile<input data-f="awsProfile" value="${esc(p.awsProfile||'default')}"></label></div>`,'')}<label>Presentation links, one per line, such as "English: https://…" (all of them go where {Lien} is)<textarea data-f="link" rows="3">${esc(p.link)}</textarea></label><label>Pitch<textarea data-f="pitch">${esc(p.pitch)}</textarea></label><label>Signature, added to every email (name, links, legal notice)<textarea data-f="signature" rows="6">${esc(p.signature)}</textarea></label><div class="row" style="margin-top:8px"><button class="go" data-save>Save</button><span class="sub">${[...S.deals.values()].filter(d=>d.productId===p.id).length} deals · ${[...(S.sends?.values()||[])].filter(x=>x.productId===p.id&&String(x.at).startsWith(status.today)).length} emails sent today</span></div></section>`).join('')}
 ${prodSel!=='new'?'':`<section class="box"><h3>Add a product</h3><div class="grid"><label>Name<input id="np-name"></label></div><label>Presentation links, one per line<textarea id="np-link" rows="2" placeholder="https://"></textarea></label><label>Pitch<textarea id="np-pitch"></textarea></label>
  <label style="margin-top:8px"><span>Also open a deal for every company already in the CRM</span><select id="np-all"><option value="no">No</option><option value="yes">Yes</option></select></label>
@@ -251,7 +253,7 @@ function render(){
  renderProd();renderFunnel();
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===view));
  const a=document.activeElement;const m=$('#main');
- if(a&&m.contains(a)&&a.matches('textarea,input:not([type=search])'))return;
+ if(a&&m.contains(a)&&a.matches('textarea,input:not([type=search]):not([type=checkbox]):not([type=radio])'))return;
  const keep=a&&a.id==='q'?[a.selectionStart]:null;
  m.innerHTML=view==='list'?renderList():view==='board'?renderBoard():view==='camp'?renderCampaigns():view==='tpl'?renderTpl():renderProds();
  if(view==='list'){$('#fs').value=fStage;$('#fp').value=fPri;$('#ft').value=fTag;if(keep){$('#q').focus();$('#q').setSelectionRange(keep[0],keep[0])}}
@@ -289,7 +291,7 @@ function campaignPlan(){
    else if((cf.checked||p.sendTo==='verified')&&!verified(ct))why='address not checked by Hunter or Apollo';
    else if(seen.has(to))why='same address twice';else if(sentToday(to))why='already emailed today';else if(inOpenCampaign(ct.id))why='already in another campaign';
    if(why){out.push({d,ct,why});continue}
-   seen.add(to);const f=fill(t,d,ct);const subject=f(t.subject),body=f(t.body)+(p.signature?'\n\n'+f(p.signature):'');
+   seen.add(to);const f=fill(t,d,ct);const subject=f(t.subject),body=tidy(f(t.body))+(p.signature?'\n\n'+f(p.signature):'');
    if(/\[(Votre nom|source|Une phrase)/.test(body)||/\{(Prénom|Entreprise)\}/.test(body)){out.push({d,ct,why:'a [placeholder] is left in the email'});continue}
    ok.push({d,ct,subject,body});
   }
@@ -326,8 +328,8 @@ function renderNewCampaign(){
  <p><b>${plan.ok.length}</b> will get the email${plan.out.length?`, <b>${plan.out.length}</b> left out`:''}.</p>
  ${plan.out.length?fold('cfout',`<span class="sub">Left out, and why (${plan.out.length})</span>`,`<ul class="sub">${plan.out.slice(0,200).map(o=>`<li>${esc(co(o.d).name)}${o.ct?' · '+esc(o.ct.name||o.ct.email||''):''}: ${esc(o.why)}</li>`).join('')}</ul>`,''):''}
  ${plan.ok.length?fold('cfwho',`<span class="sub">Recipients (${plan.ok.length})</span>`,`<ul class="sub">${plan.ok.map(o=>`<li>${esc(co(o.d).name)} · ${esc(o.ct.name)} &lt;${esc(o.ct.email)}&gt;</li>`).join('')}</ul>`,''):''}
- ${first?fold('cfprev',`<span class="sub">Preview: the email to ${esc(first.ct.name||first.ct.email)}</span>`,`<div class="mailprev"><p class="sub">To: ${esc(first.ct.email)}<br>Subject: <b>${esc(first.subject)}</b></p><pre>${esc(first.body)}</pre></div>`,''):''}
- <div class="row" style="margin-top:10px"><button class="go" id="cf-create"${plan.ok.length&&cf.name.trim()?'':' disabled'}>Create the campaign (${plan.ok.length})</button><button id="cf-test"${plan.ok.length&&status.sending?'':' disabled'}>Send me the first 3 as tests</button></div>
+ ${first?`<div class="row" style="margin-top:8px"><button id="cf-prev">Preview the email to ${esc(first.ct.name||first.ct.email)}</button></div>`:''}
+ <div class="row" style="margin-top:10px"><button class="go" id="cf-create"${plan.ok.length&&cf.name.trim()?'':' disabled'}>Create the campaign (${plan.ok.length})</button><button id="cf-test"${plan.ok.length?'':' disabled'}>Send me the first 3 as tests</button></div>
  <p class="sub">Creating it sends nothing: you check the list, then press Start.</p></section>`;
 }
 function renderCampaign(c){
@@ -350,6 +352,7 @@ function renderCampaign(c){
 }
 async function campAction(id,action,extra){try{await call('POST','/api/campaigns/'+encodeURIComponent(id)+'/'+action,extra||{});await refresh()}catch(e){toast(e.message)}}
 $('#main').addEventListener('change',e=>{
+ if(e.target.id==='testmail-g'){const v=e.target.value.trim();if(v&&!e.target.checkValidity())return toast('That is not an email address');db.collection('prefs').doc('global').set({...prefs(),testEmail:v}).then(()=>{toast(v?'Test address saved':'Test address cleared');refresh()});return}
  const m=e.target.id.match(/^cf-(\w+)$/);if(!m)return;
  const k=m[1];if(k==='name')return;cf[k]=e.target.type==='checkbox'?e.target.checked:e.target.type==='number'?+e.target.value:e.target.value;
  if(k==='productId'){cf.templateId=''}
@@ -366,8 +369,9 @@ $('#main').addEventListener('click',async e=>{
  if(b.id==='cf-create'){const plan=campaignPlan();if(!plan.ok.length)return;b.disabled=true;
   try{const r=await call('POST','/api/campaigns',{name:cf.name.trim(),productId:cf.productId,templateId:cf.templateId,pace:cf.pace,filters:JSON.stringify({stage:cf.stage,pri:cf.pri,tag:cf.tag,checked:cf.checked,who:cf.who}),targets:plan.ok.map(o=>({dealId:o.d.id,contactId:o.ct.id,subject:o.subject,body:o.body}))});
    cf.name='';campSel=r.id;cpage=0;await refresh();toast('Campaign created: check it, then press Start')}catch(err){b.disabled=false;toast(err.message)}return}
+ if(b.id==='cf-prev'){const o=campaignPlan().ok[0],p=S.products.get(cf.productId)||{};if(o)showPreview(`${p.fromName||''} <${p.fromEmail||'(no sender set)'}>`,`${o.ct.name||''} <${o.ct.email}>`,o.subject,o.body);return}
  if(b.id==='cf-test'){const plan=campaignPlan();b.disabled=true;let n=0;
-  try{for(const o of plan.ok.slice(0,3)){await call('POST','/api/send-test',{productId:cf.productId,kind:'me',subject:o.subject,body:o.body});n++}toast(n+' test email'+(n===1?'':'s')+' sent to '+(S.products.get(cf.productId)?.testEmail||'your test address'))}catch(err){toast(err.message)}b.disabled=false;return}
+  try{for(const o of plan.ok.slice(0,3)){await call('POST','/api/send-test',{productId:cf.productId,kind:'me',subject:o.subject,body:o.body});n++}toast(n+' test email'+(n===1?'':'s')+' sent to '+(testAddr(S.products.get(cf.productId))||'your test address'))}catch(err){toast(err.message)}b.disabled=false;return}
  const id=b.dataset.cid;if(!id)return;
  if(b.id==='cstart'){const n=ctargets(id).filter(t=>t.status==='ready').length;if(!b.dataset.sure){b.dataset.sure=1;b.textContent=`Press again to send ${n} emails now`;b.classList.add('warn');return}await campAction(id,'start',{count:n});return}
  if(b.id==='cpause')return campAction(id,'pause');
@@ -384,6 +388,15 @@ setInterval(()=>{if(!document.hidden&&view==='camp'&&[...(S.campaigns?.values()|
 function verified(c){const t=String(c?.emailSource||'').toLowerCase();return /verified/.test(t)&&!/not verifi|unverified/.test(t)}
 // Several presentation links (one per line) go in as a list.
 function links(v){const ls=String(v||'').split('\n').map(x=>x.trim()).filter(Boolean);return ls.length<2?(ls[0]||''):'\n'+ls.map(x=>'- '+x).join('\n')}
+// A line that is only a [bracketed note] (such as "[Une phrase personnelle sur X.]") is a
+// suggestion to personalise: it is dropped rather than sent or blocking the email.
+function tidy(s){return String(s||'').split('\n').filter(l=>!/^\s*\[[^\]]*\]\s*$/.test(l)).join('\n').replace(/\n{3,}/g,'\n\n').trim()}
+function prefs(){return S.prefs?.get('global')||{}}
+function testAddr(p){return prefs().testEmail||p?.testEmail||''}
+function showPreview(from,to,subject,body){const g=$('#pvdlg');const link=t=>esc(t).replace(/https?:\/\/[^\s<]+/g,u=>`<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+ g.innerHTML=`<div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0;color:#111">Preview</h3><button id="pvclose">Close</button></div><p class="pvh">From: ${esc(from)}<br>To: ${esc(to)}<br>Subject: <b style="color:#111">${esc(subject)}</b></p><hr><div class="pvb">${link(body)}</div>`;
+ g.showModal()}
+document.addEventListener('click',e=>{const g=$('#pvdlg');if(e.target.id==='pvclose'||e.target===g)g.close()});
 function fill(t,d,ct){
  const c=co(d),p=S.products.get(d.productId)||{};
  const r={'{Prénom}':ct?.first||(ct?.name||'').split(' ')[0]||'','{Nom}':ct?.name||'','{Entreprise}':c.name,'{Produit}':p.name||'','{Lien}':links(p.link),'{Expéditeur}':p.fromName||'[Votre nom]','{Source}':(ct?.emailSource||'').split(/[ :]/)[0]||'[source]'};
@@ -419,11 +432,10 @@ function drawer(){
  ${ts.length?`<div class="grid"><label>Template<select id="ctpl">${ts.map(x=>`<option value="${esc(x.id)}"${x.id===compose.t?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label><label>To<select id="cct">${cts.map(x=>`<option value="${esc(x.id)}"${x.id===compose.c?' selected':''}>${esc(x.name||'(no name)')}${x.email?'':' (no email)'}${x.bounced?' (bounced)':''}${x.email&&!verified(x)?' (not checked)':''}</option>`).join('')||'<option value="">No contact</option>'}</select></label></div>
  ${ct?.optOut?'<p class="note">This person asked not to be contacted. Do not send.</p>':''}${ct&&!verified(ct)&&S.products.get(d.productId)?.sendTo==='verified'?'<p class="note">This address was not checked (verified) by Hunter or Apollo, and this product sends to checked addresses only.</p>':''}${ct?.bounced?'<p class="note">An email to this address bounced ('+esc(ct.bounced)+'). Fix the address before sending.</p>':''}
  <label>To address<input id="mto" readonly value="${esc(ct?.email||'')}"></label>
- ${dft?`<p class="note">Saved draft${dft.note?': '+esc(dft.note):''}. <button data-nodraft>Use the template instead</button></p>`:''}<label>Subject<input id="msub" value="${esc(dft?dft.subject:f(t?.subject))}"></label><label>Body<textarea id="mbody" rows="14">${esc(dft?dft.body:f(t?.body)+(S.products.get(d.productId)?.signature?'\n\n'+f(S.products.get(d.productId).signature):''))}</textarea></label>
+ ${dft?`<p class="note">Saved draft${dft.note?': '+esc(dft.note):''}. <button data-nodraft>Use the template instead</button></p>`:''}<label>Subject<input id="msub" value="${esc(dft?dft.subject:f(t?.subject))}"></label><label>Body<textarea id="mbody" rows="14">${esc(dft?dft.body:tidy(f(t?.body))+(S.products.get(d.productId)?.signature?'\n\n'+f(S.products.get(d.productId).signature):''))}</textarea></label>
  <div class="row" style="margin-top:8px"><button id="prev">Preview</button><button id="cpsub">Copy subject</button><button id="cpbody">Copy body</button><button id="sent"${ct?.optOut?' disabled':''}>Mark as sent</button><button class="go" id="ses"${ct?.optOut||!status.sending?' disabled':''}>Send with Amazon SES</button></div>
- <div id="mprev"></div>
- <div class="row" style="margin-top:8px"><label style="flex:1 1 220px">Your test address (kept on ${esc(S.products.get(d.productId)?.name||'the product')})<input id="testmail" type="email" placeholder="you@…" value="${esc(S.products.get(d.productId)?.testEmail)}"></label></div>
- <div class="row" style="margin-top:8px"><button id="tme"${!status.sending?' disabled':''}>Send a test to me</button><button id="tbounce"${!status.sending?' disabled':''}>Test a bounce</button></div>
+ <div class="row" style="margin-top:8px"><label style="flex:1 1 220px">Your test address (the same for every product and deal)<input id="testmail" type="email" placeholder="you@…" value="${esc(testAddr(S.products.get(d.productId)))}"></label></div>
+ <div class="row" style="margin-top:8px"><button id="tme">Send a test to me</button><button id="tbounce">Test a bounce</button></div>
  ${fold('help','<span class="sub">How sending and tests work</span>',`<p class="sub">A test goes to your test address with [TEST] in the subject; it is not logged and does not move the deal. "Test a bounce" sends to Amazon's address that always bounces (bounce@simulator.amazonses.com, it does not hurt your reputation): the bounce notice should then arrive in the sender's mailbox.</p>
  <p class="sub">${status.sending?'Send with Amazon SES sends it now, from '+esc(S.products.get(d.productId)?.fromEmail||'(no sender set under Products)')+', logs it and moves the deal to "'+esc(t?.setStage)+'".':'Sending is off: start dovy-crm with --allow-sending to send from here.'} Or copy it into your mailbox, send it, and press Mark as sent.</p>`,'helpf')}`:'<p class="sub">No template for this product yet: add one under Email templates.</p>'}`)}
  ${fold('activity',`<h3>Activity <span class="sub">${acts.length}${acts[0]?' · last: '+esc(acts[0].type)+' '+esc(acts[0].at):''}</span></h3>`,`<div class="row"><select id="atype" style="width:auto"><option>Note</option><option>Call</option><option>Meeting</option><option>Email received</option><option>LinkedIn</option></select><input id="atext" placeholder="What happened" style="flex:1 1 200px;width:auto"><button id="aadd">Add</button></div>
@@ -452,7 +464,7 @@ $('#drawer').addEventListener('change',e=>{
  else if(el.dataset.k){const id=el.closest('[data-ct]').dataset.ct;upd('contacts',id,{[el.dataset.k]:el.type==='checkbox'?el.checked:el.value.trim()});if(el.dataset.k==='optOut'&&el.checked)log(d.id,'Opt-out',(S.contacts.get(id)?.name||'')+' asked not to be contacted')}
  else if(el.id==='ctpl'){compose.t=el.value;compose.noDraft=true;drawer()}
  else if(el.id==='cct'){compose.c=el.value;drawer()}
- else if(el.id==='testmail'){const v=el.value.trim();if(v&&!el.checkValidity())return toast('That is not an email address');upd('products',d.productId,{testEmail:v});toast(v?'Test address saved':'Test address cleared')}
+ else if(el.id==='testmail'){const v=el.value.trim();if(v&&!el.checkValidity())return toast('That is not an email address');db.collection('prefs').doc('global').set({...prefs(),testEmail:v}).then(refresh);toast(v?'Test address saved':'Test address cleared')}
 });
 $('#drawer').addEventListener('keydown',async e=>{
  if(e.target.id!=='addtag'||e.key!=='Enter')return;e.preventDefault();
@@ -476,9 +488,7 @@ $('#drawer').addEventListener('click',async e=>{
   const n=+t.days||0;await upd('deals',d.id,{stage:t.setStage||d.stage,lastContact:day(),nextDate:n?day(n):'',nextStep:n?'Follow up if no answer':'Wait for an answer',draft:null});toast('Logged')}
  if(b.id==='ses'){const ct=S.contacts.get(compose.c);if(!ct)return;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Press again to send to '+(ct.email||'?');return}
   b.disabled=true;b.textContent='Sending…';try{await call('POST','/api/send',{dealId:d.id,contactId:ct.id,templateId:compose.t||'',subject:$('#msub').value,body:$('#mbody').value});toast('Sent to '+ct.email);await refresh()}catch(err){toast(err.message);b.disabled=false;b.textContent='Send with Amazon SES';delete b.dataset.sure}}
- if(b.id==='prev'){const pv=$('#mprev');if(pv.innerHTML){pv.innerHTML='';return}const p=S.products.get(d.productId)||{},ct=S.contacts.get(compose.c)||{};
-  const link=t=>esc(t).replace(/https?:\/\/[^\s<]+/g,u=>`<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
-  pv.innerHTML=`<section class="box" style="margin-top:10px;background:#fff;color:#111"><p style="margin:0;color:#555">From: ${esc(p.fromName||'')} &lt;${esc(p.fromEmail||'(no sender set)')}&gt;<br>To: ${esc(ct.name||'')} &lt;${esc(ct.email||'(no email)')}&gt;<br>Subject: <b style="color:#111">${esc($('#msub').value)}</b></p><hr><div style="white-space:pre-wrap;font-family:Arial,sans-serif;font-size:15px;line-height:1.45">${link($('#mbody').value)}</div></section>`}
+ if(b.id==='prev'){const p=S.products.get(d.productId)||{},ct=S.contacts.get(compose.c)||{};showPreview(`${p.fromName||''} <${p.fromEmail||'(no sender set)'}>`,`${ct.name||''} <${ct.email||'(no email)'}>`,$('#msub').value,$('#mbody').value);return}
  if(b.id==='tme'||b.id==='tbounce'){const kind=b.id==='tbounce'?'bounce':'me',old=b.textContent;b.disabled=true;b.textContent='Sending…';
   try{const r=await call('POST','/api/send-test',{productId:d.productId,kind,subject:$('#msub').value,body:$('#mbody').value});toast(kind==='bounce'?'Sent to the bounce test address: the bounce notice should reach '+(S.products.get(d.productId)?.fromEmail||'the sender')+' within a few minutes':'Test sent to '+r.to)}catch(err){toast(err.message)}b.disabled=false;b.textContent=old}
  if(b.id==='aadd'){const tx=$('#atext').value.trim();if(!tx)return;await log(d.id,$('#atype').value,tx);if($('#atype').value!=='Note')upd('deals',d.id,{lastContact:day()})}
@@ -531,7 +541,7 @@ function fixStages(){for(const d of S.deals.values()){if(d.stage!=='To research'
  const v={stage:'Contact found'};if(!d.nextStep||/^find the contact$/i.test(d.nextStep))v.nextStep='Send the first email';
  db.collection('deals').doc(d.id).update(v).then(()=>log(d.id,'Stage','To research → Contact found ('+(ct.name||ct.email)+' has an email)'))}}
 async function refresh(){
- try{const all=await call('GET','/api/all');COLS.forEach(c=>S[c]=new Map((all[c]||[]).map(d=>[d.id,d])));S.sends=new Map((all.sends||[]).map(d=>[d.id,d]));S.campaigns=new Map((all.campaigns||[]).map(d=>[d.id,d]));S.ctargets=new Map((all.ctargets||[]).map(d=>[d.id,d]));status=all.status||status;
+ try{const all=await call('GET','/api/all');COLS.forEach(c=>S[c]=new Map((all[c]||[]).map(d=>[d.id,d])));S.sends=new Map((all.sends||[]).map(d=>[d.id,d]));S.campaigns=new Map((all.campaigns||[]).map(d=>[d.id,d]));S.ctargets=new Map((all.ctargets||[]).map(d=>[d.id,d]));S.prefs=new Map((all.prefs||[]).map(d=>[d.id,d]));status=all.status||status;
   const st=$('#sendstate');st.textContent=status.sending?'Sending on':'Sending off';st.style.background=status.sending?'#ff5c8a':'';st.style.color=status.sending?'#fff':'';
   fixStages();later()}catch(e){$('#status')&&($('#status').textContent='dovy-crm is not answering: '+e.message)}
 }

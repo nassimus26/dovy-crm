@@ -14,7 +14,7 @@ pub value StoreError(text: String) : Error {
 
 // The collections the page may read and write.
 pub fun known(collection: String): Bool = match collection {
-    "products" | "companies" | "contacts" | "deals" | "activities" | "templates" | "sends" | "campaigns" | "ctargets" -> true
+    "products" | "companies" | "contacts" | "deals" | "activities" | "templates" | "sends" | "campaigns" | "ctargets" | "prefs" -> true
     else -> false
 }
 

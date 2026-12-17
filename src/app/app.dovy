@@ -11,7 +11,7 @@ import time.{Date, Instant}
 
 const PAGE: String = embed("web/index.html")
 
-const COLLECTIONS: String = "products companies contacts deals activities templates sends campaigns ctargets"
+const COLLECTIONS: String = "products companies contacts deals activities templates sends campaigns ctargets prefs"
 
 pub value Settings(pub sending: Bool, pub port: Int)
 
@@ -233,10 +233,14 @@ fun sendTest(s: Store, settings: Settings, req: Request): Response {
     }
     let to = match text(body, "kind") {
         "bounce" -> "bounce@simulator.amazonses.com"
-        else -> text(product, "testEmail").trim()
+        else -> {
+            // One test address for everything (prefs/global); an older per-product one still works.
+            let global = text(s.get("prefs", "global"), "testEmail").trim()
+            if global.isEmpty then text(product, "testEmail").trim() else global
+        }
     }
     if to.isEmpty or not to.contains("@") {
-        return refusal(400, "set a test address (your own email) for ${text(product, "name")} under Products first")
+        return refusal(400, "set your test address (your own email) under Products or next to Send a test to me first")
     }
     let profile = if text(product, "awsProfile").isEmpty then "default" else text(product, "awsProfile")
     let creds = match ses.credentials(profile) {
