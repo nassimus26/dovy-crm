@@ -12,6 +12,7 @@ import json
 import json.{JsonValue}
 import store
 import store.{Store}
+import sync.{Atomic}
 import time.{Instant}
 
 const USAGE: String = """
@@ -141,7 +142,13 @@ fun main(args: List<String>): Result<Unit> {
     }
     let settings = Settings(options.sending, options.port)
     print("dovy-crm on http://127.0.0.1:${options.port}  (data: ${options.data}, sending: ${if options.sending then "ON" else "off"})")
-    Server(host = "127.0.0.1", port = options.port).serveUntilShutdown(app.routes(s, settings))?
+    // The one sender of campaigns runs beside the server until it ends.
+    let stop = Atomic<Bool>(false)
+    let sender = async { app.campaignWorker(s, settings, stop) }
+    let served = Server(host = "127.0.0.1", port = options.port).serveUntilShutdown(app.routes(s, settings))
+    stop.store(true)
+    await sender
+    served?
     s.close()
     return Ok(Unit)
 }

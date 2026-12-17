@@ -1,0 +1,453 @@
+// Campaigns: one email to many deals, sent by the CRM itself at a steady
+// pace, so it goes on with the page closed. Built like CastMyPitch's casts:
+//
+// - A campaign is made as a draft with a snapshot of its recipients
+//   (`ctargets`, one per contact) and the very email each one gets, as
+//   the page filled it in. Start queues it; Pause, Resume and Cancel act
+//   at once, between two emails.
+// - One sender for the whole CRM picks the next queued recipient after
+//   every email (oldest running campaign first, then in list order),
+//   waits for the pace, checks the recipient again, claims it
+//   ("sending"), sends, then records the outcome.
+// - A recipient left "sending" when the CRM stopped is marked "uncertain"
+//   and never sent again on its own: the email may have gone.
+// - Amazon's throttling or quota puts the recipient back in the queue and
+//   pauses all sending for a while; a refused login stops the campaign
+//   with nothing lost. A refused address fails that recipient only.
+
+import http.{Request, Response}
+import json.{JsonMember, JsonValue}
+import mail.{Address, Message}
+import ses
+import store.{Store, flag, number, text, validId}
+import time.{Instant}
+import sync.{Atomic}
+
+// Seconds between two emails when a campaign does not say.
+const PACE_SECONDS: Int = 4
+
+fun stamp(): String {
+    let at = Instant.now().atZone("Europe/Paris").dateTime
+    return "${at.date.iso()} ${at.time.iso().split(".")[0]}"
+}
+
+fun str(v: String): JsonValue = JsonValue.Str(v)
+
+fun set(s: Store, coll: String, id: String, members: List<JsonMember>) {
+    _ = s.patch(coll, id, JsonValue.Object(members), Instant.now().nanos)
+}
+
+fun mark(s: Store, id: String, status: String, why: String) {
+    set(s, "ctargets", id, [JsonMember("status", str(status)), JsonMember("reason", str(why)), JsonMember("at", str(stamp()))])
+}
+
+fun targetsOf(s: Store, campaignId: String): List<JsonValue> =
+    (s.list("ctargets").ok() ?? []).filter { text(it, "campaignId") == campaignId }.sortedBy { number(it, "order", 0) }
+
+// Why this recipient must not get the email now, or null when it may.
+internal fun skipReason(s: Store, product: JsonValue, contact: JsonValue?, deal: JsonValue?, to: String, subject: String, content: String): String? {
+    let c = contact ?? return "the contact was removed"
+    if deal == null {
+        return "the deal was removed"
+    }
+    if flag(c, "optOut") {
+        return "asked not to be contacted"
+    }
+    if text(c, "email").trim() != to {
+        return "the address changed since the campaign was made: make a new campaign for it"
+    }
+    if to.isEmpty or not to.contains("@") {
+        return "no email address"
+    }
+    if not text(c, "bounced").isEmpty {
+        return "bounced before"
+    }
+    if text(product, "sendTo") == "verified" and not verified(text(c, "emailSource")) {
+        return "address not checked, and the product sends to checked addresses only"
+    }
+    if subject.trim().isEmpty or content.trim().isEmpty {
+        return "no subject or no text"
+    }
+    if content.contains("[Votre nom]") or content.contains("[source]") or content.contains("[Une phrase") or content.contains("{Prénom}") or content.contains("{Entreprise}") {
+        return "a [placeholder] is still in the email"
+    }
+    let day = today().iso()
+    if (s.list("sends").ok() ?? []).any({ text(it, "to") == to and text(it, "at").startsWith(day) }) {
+        return "already emailed today"
+    }
+    return null
+}
+
+// Whether the product's daily limit is reached (then the campaign waits
+// for tomorrow rather than skipping anyone).
+fun overDailyLimit(s: Store, product: JsonValue): Bool {
+    let limit = number(product, "dailyLimit", 0)
+    if limit <= 0 {
+        return false
+    }
+    let day = today().iso()
+    return (s.list("sends").ok() ?? []).filter({ text(it, "productId") == text(product, "id") and text(it, "at").startsWith(day) }).count >= limit
+}
+
+// The next recipient to send to: oldest running campaign first, then the
+// recipients in the order they were listed.
+fun nextTarget(s: Store): (JsonValue, JsonValue)? {
+    var running = (s.list("campaigns").ok() ?? []).filter { text(it, "status") == "running" }
+    if running.isEmpty {
+        return null
+    }
+    running.sortBy { text(it, "startedAt") }
+    let all = s.list("ctargets").ok() ?? []
+    for c in running {
+        let id = text(c, "id")
+        var queued = all.filter { text(it, "campaignId") == id and text(it, "status") == "queued" }
+        if queued.isEmpty {
+            // Nothing left: the campaign is done.
+            let left = all.any({ text(it, "campaignId") == id and text(it, "status") == "sending" })
+            if not left {
+                set(s, "campaigns", id, [JsonMember("status", str("done")), JsonMember("finishedAt", str(stamp()))])
+            }
+            continue
+        }
+        queued.sortBy { number(it, "order", 0) }
+        return (c, queued[0])
+    }
+    return null
+}
+
+// What became of one email.
+internal enum Outcome {
+    Sent(messageId: String)
+    // Amazon asked to slow down or the day's quota is used: try again later.
+    Later(why: String, pause: Duration)
+    // The login or the sender is refused: stop the campaign, keep the queue.
+    Blocked(why: String)
+    // This address was refused: this recipient only.
+    Refused(why: String)
+    // It may or may not have gone.
+    Unknown(why: String)
+}
+
+internal fun classify(e: String): Outcome {
+    let t = e.lower()
+    if t.contains("throttl") or t.contains("maximum sending rate") or t.contains("(429)") {
+        return Outcome.Later("Amazon SES asked to slow down", 60s)
+    }
+    if t.contains("daily message quota") or t.contains("quota exceeded") {
+        return Outcome.Later("Amazon SES's daily quota is used up", 1h)
+    }
+    if t.contains("signaturedoesnotmatch") or t.contains("invalidclienttokenid") or t.contains("accessdenied") or t.contains("not authorized") or t.contains("(403)") or t.contains("no aws keys") or t.contains("has no aws_access_key_id") {
+        return Outcome.Blocked("Amazon SES refused the login: fix the AWS keys, nothing was sent")
+    }
+    if t.contains("email address is not verified") or t.contains("mail from domain") or t.contains("account is in the sandbox") or t.contains("sending paused") {
+        return Outcome.Blocked("Amazon SES refused the sender: ${e}")
+    }
+    if t.contains("messagerejected") or t.contains("(400)") {
+        return Outcome.Refused(e)
+    }
+    if t.contains("cannot reach") {
+        return Outcome.Unknown("no answer from Amazon SES: the email may or may not have gone (${e})")
+    }
+    return Outcome.Unknown(e)
+}
+
+// Sends one recipient of a running campaign; gives how long all sending
+// must wait before the next email.
+fun sendTarget(s: Store, campaign: JsonValue, target: JsonValue): Duration {
+    let cid = text(campaign, "id")
+    let tid = text(target, "id")
+    let found = s.get("products", text(campaign, "productId"))
+    if found == null {
+        set(s, "campaigns", cid, [JsonMember("status", str("paused")), JsonMember("note", str("its product was removed"))])
+        return 0s
+    }
+    let product = found
+    if overDailyLimit(s, product) {
+        set(s, "campaigns", cid, [JsonMember("note", str("waiting: today's limit of ${number(product, "dailyLimit", 0)} emails for ${text(product, "name")} is reached; it goes on tomorrow"))])
+        return 5min
+    }
+    let contact = s.get("contacts", text(target, "contactId"))
+    let deal = s.get("deals", text(target, "dealId"))
+    let to = text(target, "to")
+    let subject = text(target, "subject")
+    let content = text(target, "body")
+    let why = skipReason(s, product, contact, deal, to, subject, content)
+    if why != null {
+        mark(s, tid, "skipped", why)
+        return 0s
+    }
+    let from = text(product, "fromEmail").trim()
+    if from.isEmpty {
+        set(s, "campaigns", cid, [JsonMember("status", str("paused")), JsonMember("note", str("set the sender address of ${text(product, "name")} under Products, then Resume"))])
+        return 0s
+    }
+    let profile = if text(product, "awsProfile").isEmpty then "default" else text(product, "awsProfile")
+    let region = if text(product, "sesRegion").isEmpty then "eu-west-3" else text(product, "sesRegion")
+    let creds = match ses.credentials(profile) {
+        Ok(c) -> c
+        Err(e) -> {
+            set(s, "campaigns", cid, [JsonMember("status", str("paused")), JsonMember("note", str("${e.message}. Nothing was sent; Resume once fixed"))])
+            return 0s
+        }
+    }
+    match ses.suppressed(creds, region, to) {
+        Ok(reason) -> if reason != null {
+            if contact != null {
+                set(s, "contacts", text(contact, "id"), [JsonMember("bounced", str(reason))])
+            }
+            mark(s, tid, "skipped", "on Amazon SES's suppression list ($reason): it bounced or complained before")
+            return 0s
+        }
+        Err(e) -> {
+            return match classify(e.message) {
+                Later(w, p) -> {
+                    set(s, "campaigns", cid, [JsonMember("note", str("$w: it goes on by itself"))])
+                    p
+                }
+                Blocked(w) -> {
+                    set(s, "campaigns", cid, [JsonMember("status", str("paused")), JsonMember("note", str(w))])
+                    0s
+                }
+                else -> {
+                    set(s, "campaigns", cid, [JsonMember("note", str("cannot check the bounce list (${e.message}): trying again in a minute"))])
+                    60s
+                }
+            }
+        }
+    }
+    // Claim it: from here, a stop of the CRM leaves it "uncertain".
+    mark(s, tid, "sending", "")
+    let m = Message(
+        from = Address(from, text(product, "fromName")),
+        to = [Address(to, text(contact, "name"))],
+        subject = subject,
+        text = content,
+        replyTo = Address(from, text(product, "fromName")),
+        headers = [("List-Unsubscribe", "<mailto:$from?subject=STOP>")],
+    )
+    let outcome = match ses.send(creds, region, text(product, "sesConfigSet"), m) {
+        Ok(id) -> Outcome.Sent(id)
+        Err(e) -> classify(e.message)
+    }
+    match outcome {
+        Sent(messageId) -> {
+            set(s, "ctargets", tid, [JsonMember("status", str("sent")), JsonMember("messageId", str(messageId)), JsonMember("reason", str("")), JsonMember("at", str(stamp()))])
+            recordSend(s, product, deal ?? JsonValue.Null, contact ?? JsonValue.Null, s.get("templates", text(campaign, "templateId")), to, subject, messageId, "campaign ${text(campaign, "name")}")
+            set(s, "campaigns", cid, [JsonMember("note", str(""))])
+            return 0s
+        }
+        Later(w, p) -> {
+            mark(s, tid, "queued", "")
+            set(s, "campaigns", cid, [JsonMember("note", str("$w: it goes on by itself"))])
+            return p
+        }
+        Blocked(w) -> {
+            mark(s, tid, "queued", "")
+            set(s, "campaigns", cid, [JsonMember("status", str("paused")), JsonMember("note", str(w))])
+            return 0s
+        }
+        Refused(w) -> {
+            mark(s, tid, "failed", w)
+            return 0s
+        }
+        Unknown(w) -> {
+            mark(s, tid, "uncertain", "$w. Not sent again by itself: check the sender's Sent box first")
+            return 0s
+        }
+    }
+}
+
+// The one sender of the CRM. Runs until `stop` is set.
+pub fun campaignWorker(s: Store, settings: Settings, stop: Atomic<Bool>) {
+    for t in s.list("ctargets").ok() ?? [] {
+        if text(t, "status") == "sending" {
+            mark(s, text(t, "id"), "uncertain", "the CRM stopped while sending it: it may have gone. Not sent again by itself")
+        }
+    }
+    var lastSend = 0
+    var waitUntil = 0
+    while not stop.load() {
+        let now = Instant.now().nanos
+        if not settings.sending or now < waitUntil {
+            sleep(1s)
+            continue
+        }
+        let next = nextTarget(s)
+        if next == null {
+            sleep(1s)
+            continue
+        }
+        let (campaign, target) = next
+        let pace = max(1, min(number(campaign, "pace", PACE_SECONDS), 3600))
+        let due = lastSend + pace * 1000000000
+        if now < due {
+            sleep(Duration(min(due - now, 1000000000)))
+            continue
+        }
+        let before = text(target, "status")
+        let wait = sendTarget(s, campaign, target)
+        let after = text(s.get("ctargets", text(target, "id")), "status")
+        if after != before and after != "skipped" {
+            lastSend = Instant.now().nanos
+        }
+        if wait.nanos > 0 {
+            waitUntil = Instant.now().nanos + wait.nanos
+        }
+    }
+}
+
+// POST /api/campaigns: a draft from the page's list of recipients, each
+// with the email it gets.
+internal fun createCampaign(s: Store, req: Request): Response {
+    let body = bodyOf(req) ?? return refusal(400, "the body is not JSON")
+    let product = s.get("products", text(body, "productId")) ?? return refusal(404, "no such product")
+    let name = text(body, "name").trim()
+    if name.isEmpty {
+        return refusal(400, "give the campaign a name")
+    }
+    let items = match body.get("targets") {
+        JsonValue.Array(xs) -> xs
+        else -> return refusal(400, "no recipients")
+    }
+    if items.isEmpty {
+        return refusal(400, "no recipients")
+    }
+    let id = "c-${Instant.now().nanos}"
+    s.put("campaigns", id, JsonValue.Object([
+        JsonMember("name", str(name)),
+        JsonMember("productId", str(text(product, "id"))),
+        JsonMember("templateId", str(text(body, "templateId"))),
+        JsonMember("status", str("draft")),
+        JsonMember("pace", JsonValue.Integer(max(1, min(number(body, "pace", PACE_SECONDS), 3600)))),
+        JsonMember("createdAt", str(stamp())),
+        JsonMember("filters", str(text(body, "filters"))),
+    ]), Instant.now().nanos).ok() ?? return refusal(500, "cannot save the campaign")
+    var n = 0
+    var seen = Set<String>()
+    for it in items {
+        let contactId = text(it, "contactId")
+        let tid = "$id--${contactId}"
+        if not validId(tid) or seen.contains(contactId) {
+            continue
+        }
+        seen.add(contactId)
+        let contact = s.get("contacts", contactId)
+        let deal = s.get("deals", text(it, "dealId"))
+        let to = text(contact, "email").trim()
+        let why = skipReason(s, product, contact, deal, to, text(it, "subject"), text(it, "body"))
+        _ = s.put("ctargets", tid, JsonValue.Object([
+            JsonMember("campaignId", str(id)),
+            JsonMember("dealId", str(text(it, "dealId"))),
+            JsonMember("contactId", str(contactId)),
+            JsonMember("companyId", str(text(contact, "companyId"))),
+            JsonMember("name", str(text(contact, "name"))),
+            JsonMember("to", str(to)),
+            JsonMember("subject", str(text(it, "subject"))),
+            JsonMember("body", str(text(it, "body"))),
+            JsonMember("status", str(if why == null then "ready" else "skipped")),
+            JsonMember("reason", str(why ?? "")),
+            JsonMember("order", JsonValue.Integer(n)),
+        ]), Instant.now().nanos)
+        n += 1
+    }
+    return Response.jsonText(JsonValue.Object([JsonMember("id", str(id)), JsonMember("count", JsonValue.Integer(n))]).show())
+}
+
+// POST /api/campaigns/{id}/{action}: start, pause, resume, cancel, retry.
+internal fun actOnCampaign(s: Store, settings: Settings, req: Request): Response {
+    let id = req.param("id") ?? ""
+    let action = req.param("action") ?? ""
+    let c = s.get("campaigns", id) ?? return refusal(404, "no such campaign")
+    let status = text(c, "status")
+    let targets = targetsOf(s, id)
+    match action {
+        "start" -> {
+            if not settings.sending {
+                return refusal(403, "Sending is off. Start dovy-crm with --allow-sending (./run.sh --allow-sending), then Start.")
+            }
+            if status != "draft" {
+                return refusal(409, "this campaign was already started")
+            }
+            let ready = targets.filter { text(it, "status") == "ready" }
+            let expected = number(bodyOf(req), "count", -1)
+            if expected != ready.count {
+                return refusal(409, "the list changed: ${ready.count} recipients are ready now, not $expected. Check it and press Start again")
+            }
+            for t in ready {
+                mark(s, text(t, "id"), "queued", "")
+            }
+            set(s, "campaigns", id, [JsonMember("status", str("running")), JsonMember("startedAt", str(stamp())), JsonMember("note", str(""))])
+        }
+        "pause" -> {
+            if status != "running" {
+                return refusal(409, "this campaign is not running")
+            }
+            set(s, "campaigns", id, [JsonMember("status", str("paused")), JsonMember("note", str("paused by you"))])
+        }
+        "resume" -> {
+            if not settings.sending {
+                return refusal(403, "Sending is off. Start dovy-crm with --allow-sending, then Resume.")
+            }
+            if status != "paused" {
+                return refusal(409, "this campaign is not paused")
+            }
+            set(s, "campaigns", id, [JsonMember("status", str("running")), JsonMember("note", str(""))])
+        }
+        "cancel" -> {
+            if status == "done" or status == "cancelled" {
+                return refusal(409, "this campaign is over")
+            }
+            for t in targets {
+                let ts = text(t, "status")
+                if ts == "queued" or ts == "ready" {
+                    mark(s, text(t, "id"), "cancelled", "the campaign was cancelled: not sent")
+                }
+            }
+            set(s, "campaigns", id, [JsonMember("status", str("cancelled")), JsonMember("finishedAt", str(stamp()))])
+        }
+        "retry" -> {
+            if not settings.sending {
+                return refusal(403, "Sending is off. Start dovy-crm with --allow-sending first.")
+            }
+            // Only those refused by Amazon: "uncertain" ones may have gone.
+            var n = 0
+            for t in targets {
+                if text(t, "status") == "failed" {
+                    mark(s, text(t, "id"), "queued", "")
+                    n += 1
+                }
+            }
+            if n == 0 {
+                return refusal(409, "no failed recipient to retry")
+            }
+            set(s, "campaigns", id, [JsonMember("status", str("running")), JsonMember("note", str(""))])
+        }
+        "delete" -> {
+            if status != "draft" {
+                return refusal(409, "only a draft can be deleted; cancel a started campaign instead")
+            }
+            for t in targets {
+                _ = s.remove("ctargets", text(t, "id"))
+            }
+            _ = s.remove("campaigns", id)
+        }
+        else -> return refusal(404, "unknown action $action")
+    }
+    return Response.empty()
+}
+
+fun kind(o: Outcome): String = match o {
+    Sent(_) -> "sent"
+    Later(_, _) -> "later"
+    Blocked(_) -> "blocked"
+    Refused(_) -> "refused"
+    Unknown(_) -> "unknown"
+}
+
+test "classifies Amazon's answers" {
+    assert kind(classify("Amazon SES refused the email (400): Throttling: Maximum sending rate exceeded.")) == "later"
+    assert kind(classify("Amazon SES refused the email (403): SignatureDoesNotMatch")) == "blocked"
+    assert kind(classify("Amazon SES refused the email (400): MessageRejected: Email address is not verified.")) == "blocked"
+    assert kind(classify("Amazon SES refused the email (400): MessageRejected: bad address")) == "refused"
+    assert kind(classify("cannot reach Amazon SES: timed out")) == "unknown"
+}

@@ -11,7 +11,7 @@ import time.{Date, Instant}
 
 const PAGE: String = embed("web/index.html")
 
-const COLLECTIONS: String = "products companies contacts deals activities templates sends"
+const COLLECTIONS: String = "products companies contacts deals activities templates sends campaigns ctargets"
 
 pub value Settings(pub sending: Bool, pub port: Int)
 
@@ -20,10 +20,10 @@ fun now(): Int = Instant.now().nanos
 // Today in Paris, where the CRM is used.
 pub fun today(): Date = Instant.now().atZone("Europe/Paris").dateTime.date
 
-fun refusal(status: Int, why: String): Response =
+internal fun refusal(status: Int, why: String): Response =
     Response.jsonText(JsonValue.Object([JsonMember("error", JsonValue.Str(why))]).show(), status)
 
-fun bodyOf(req: Request): JsonValue? {
+internal fun bodyOf(req: Request): JsonValue? {
     let t = req.bodyText().ok() ?? return null
     return json.parse(t).ok()
 }
@@ -98,6 +98,34 @@ fun activity(s: Store, dealId: String, companyId: String, kind: String, what: St
 pub fun verified(source: String): Bool {
     let t = source.lower()
     return t.contains("verified") and not t.contains("not verifi") and not t.contains("unverified")
+}
+
+// Logs a sent email: in the sends, on the deal's activity, and moves the
+// deal on as its template says.
+internal fun recordSend(s: Store, product: JsonValue, deal: JsonValue, contact: JsonValue, template: JsonValue?, to: String, subject: String, messageId: String, via: String) {
+    let productId = text(product, "id")
+    let day = today().iso()
+    let at = Instant.now().atZone("Europe/Paris").dateTime
+    _ = s.put("sends", "s-${now()}", JsonValue.Object([
+        JsonMember("productId", JsonValue.Str(productId)),
+        JsonMember("dealId", JsonValue.Str(text(deal, "id"))),
+        JsonMember("contactId", JsonValue.Str(text(contact, "id"))),
+        JsonMember("to", JsonValue.Str(to)),
+        JsonMember("subject", JsonValue.Str(subject)),
+        JsonMember("messageId", JsonValue.Str(messageId)),
+        JsonMember("at", JsonValue.Str("${at.date.iso()} ${at.time.iso()}")),
+    ]), now())
+    activity(s, text(deal, "id"), text(deal, "companyId"), "Email sent", "$subject → ${text(contact, "name")} <$to> ($via)")
+    let days = number(template, "days", 0)
+    let stage = if text(template, "setStage").isEmpty then text(deal, "stage") else text(template, "setStage")
+    _ = s.patch("deals", text(deal, "id"), JsonValue.Object([
+        JsonMember("stage", JsonValue.Str(stage)),
+        JsonMember("lastContact", JsonValue.Str(day)),
+        JsonMember("nextDate", JsonValue.Str(if days > 0 then today().plusDays(days).iso() else "")),
+        JsonMember("nextStep", JsonValue.Str(if days > 0 then "Follow up if no answer" else "Wait for an answer")),
+        // A saved draft is used up once sent.
+        JsonMember("draft", JsonValue.Null),
+    ]), now())
 }
 
 // Sends one email to one contact of a deal, through the product's SES
@@ -180,27 +208,7 @@ fun sendOne(s: Store, settings: Settings, req: Request): Response {
         Ok(id) -> id
         Err(e) -> return refusal(502, e.message)
     }
-    let at = Instant.now().atZone("Europe/Paris").dateTime
-    _ = s.put("sends", "s-${now()}", JsonValue.Object([
-        JsonMember("productId", JsonValue.Str(productId)),
-        JsonMember("dealId", JsonValue.Str(text(deal, "id"))),
-        JsonMember("contactId", JsonValue.Str(text(contact, "id"))),
-        JsonMember("to", JsonValue.Str(to)),
-        JsonMember("subject", JsonValue.Str(subject)),
-        JsonMember("messageId", JsonValue.Str(messageId)),
-        JsonMember("at", JsonValue.Str("${at.date.iso()} ${at.time.iso()}")),
-    ]), now())
-    activity(s, text(deal, "id"), text(deal, "companyId"), "Email sent", "$subject → ${text(contact, "name")} <$to> (Amazon SES)")
-    let days = number(template, "days", 0)
-    let stage = if text(template, "setStage").isEmpty then text(deal, "stage") else text(template, "setStage")
-    _ = s.patch("deals", text(deal, "id"), JsonValue.Object([
-        JsonMember("stage", JsonValue.Str(stage)),
-        JsonMember("lastContact", JsonValue.Str(day)),
-        JsonMember("nextDate", JsonValue.Str(if days > 0 then today().plusDays(days).iso() else "")),
-        JsonMember("nextStep", JsonValue.Str(if days > 0 then "Follow up if no answer" else "Wait for an answer")),
-        // A saved draft is used up once sent.
-        JsonMember("draft", JsonValue.Null),
-    ]), now())
+    recordSend(s, product, deal, contact, template, to, subject, messageId, "Amazon SES")
     return Response.jsonText(JsonValue.Object([JsonMember("messageId", JsonValue.Str(messageId))]).show())
 }
 
@@ -268,6 +276,8 @@ pub fun routes(s: Store, settings: Settings): Router = Router()
     .delete("/api/doc/{coll}/{id}") { req -> remove(s, req) }
     .post("/api/send") { req -> sendOne(s, settings, req) }
     .post("/api/send-test") { req -> sendTest(s, settings, req) }
+    .post("/api/campaigns") { req -> createCampaign(s, req) }
+    .post("/api/campaigns/{id}/{action}") { req -> actOnCampaign(s, settings, req) }
     .use { req, next -> guarded(req, next) }
 
 test "tells checked addresses from the others" {
