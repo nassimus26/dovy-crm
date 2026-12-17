@@ -31,6 +31,9 @@ nav button[aria-pressed=true]{background:var(--bg);color:var(--ink);font-weight:
 .tabs button{border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;background:none;color:var(--mut)}
 .tabs button[aria-pressed=true]{background:var(--card);border-color:var(--line);color:var(--ink);font-weight:600}
 .tabs+.box{border-top-left-radius:0;margin-top:0}
+.picker{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.picker select{min-width:16em;max-width:100%}
+.navmode{margin-left:auto;font-size:.85em;color:var(--mut);background:none;border:0;text-decoration:underline;cursor:pointer}
 .funnel{max-width:1240px;margin:auto;padding:18px 20px 4px;display:grid;gap:6px}
 .funnel[hidden]{display:none}
 .frow{display:grid;grid-template-columns:9em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:14px;cursor:pointer;background:none;border:0;padding:0;min-height:26px;text-align:start}
@@ -147,13 +150,24 @@ function renderBoard(){
  const ds=deals();
  return `<div class="board">${STAGES.map(s=>{const l=ds.filter(d=>d.stage===s).sort((a,b)=>sortKey(a)<sortKey(b)?-1:1);return `<div class="col"><h3><span>${esc(s)}</span><span>${l.length}</span></h3>${l.map(d=>`<button class="cardd" data-id="${esc(d.id)}"><b>${esc(co(d).name)}</b><span class="sub">${esc(co(d).priority)}${d.nextDate?' · '+esc(d.nextDate):''}</span></button>`).join('')}</div>`}).join('')}</div>`;
 }
+// Templates and products show as tabs while they are few, and as a list
+// (a select) when there are many, or as the person chose with the link
+// beside them; the choice is kept in this browser.
+const NAV_TABS_MAX=6;
+const navMode=()=>localStorage.getItem('dovy-crm-nav')||'auto';
+function picker(attr,items,sel,extra){
+ const m=navMode(),list=m==='select'||(m==='auto'&&items.length>NAV_TABS_MAX);
+ const sw=`<button class="navmode" data-navmode="${list?'tabs':'select'}">${list?'Show as tabs':'Show as a list'}</button>`;
+ if(list)return `<div class="picker"><select data-pick="${attr}" aria-label="Choose">${items.map(i=>`<option value="${esc(i.id)}"${i.id===sel?' selected':''}>${esc(i.label)}</option>`).join('')}</select>${extra}${sw}</div>`;
+ return `<div class="tabs" role="tablist">${items.map(i=>`<button ${attr}="${esc(i.id)}" aria-pressed="${i.id===sel}">${esc(i.label)}</button>`).join('')}${extra}${sw}</div>`;
+}
 let tplSel=null;
 function renderTpl(){
  const ts=[...S.templates.values()].filter(t=>prod==='all'||t.productId===prod).sort((a,b)=>(a.order||0)-(b.order||0));
  if(!ts.some(t=>t.id===tplSel))tplSel=ts[0]?.id;
  const pn=t=>prod==='all'&&S.products.size>1?' · '+(S.products.get(t.productId)?.name||''):'';
  return `<p class="sub">Placeholders: {Prénom} {Nom} {Entreprise} {Produit} {Lien} {Expéditeur} {Source}. The product\'s signature (under Products) is added after the body, so templates don\'t repeat it. "Mark as sent" moves the deal to the stage below and sets the next date.</p>
- <div class="tabs" role="tablist">${ts.map(t=>`<button data-tab="${esc(t.id)}" aria-pressed="${t.id===tplSel}">${esc(t.name||'(no name)')}${esc(pn(t))}</button>`).join('')}<button id="newtpl">+ New template</button></div>
+ ${picker('data-tab',ts.map(t=>({id:t.id,label:(t.name||'(no name)')+pn(t)})),tplSel,'<button id="newtpl">+ New template</button>')}
  ${ts.filter(t=>t.id===tplSel).map(t=>`<section class="box" data-t="${esc(t.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(t.name)}"></label><label>Product<select data-f="productId">${[...S.products.values()].map(p=>`<option value="${esc(p.id)}"${p.id===t.productId?' selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label>After sending, stage<select data-f="setStage">${STAGES.map(s=>`<option${s===t.setStage?' selected':''}>${esc(s)}</option>`).join('')}</select></label><label>Next step in days (0 = none)<input data-f="days" type="number" min="0" value="${esc(t.days??0)}"></label></div>
  <label>Subject<input data-f="subject" value="${esc(t.subject)}"></label><label>Body<textarea data-f="body" rows="20">${esc(t.body)}</textarea></label>
  <div class="row" style="margin-top:8px"><button class="go" data-save>Save</button><button data-del>Delete</button></div></section>`).join('')||'<p class="sub">No template yet: press + New template.</p>'}`;
@@ -162,8 +176,8 @@ let prodSel=null;
 function renderProds(){
  const ps=[...S.products.values()];
  if(prodSel!=='new'&&!ps.some(p=>p.id===prodSel))prodSel=ps[0]?.id||'new';
- return `<div class="tabs" role="tablist">${ps.map(p=>`<button data-ptab="${esc(p.id)}" aria-pressed="${p.id===prodSel}">${esc(p.name||'(no name)')}</button>`).join('')}<button data-ptab="new" aria-pressed="${prodSel==='new'}">+ New product</button></div>
- ${ps.filter(p=>p.id===prodSel).map(p=>`<section class="box" data-p="${esc(p.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(p.name)}"></label><label>Sender address<input data-f="fromEmail" type="email" value="${esc(p.fromEmail)}" placeholder="contact@…"></label><label>Sender name<input data-f="fromName" value="${esc(p.fromName)}"></label><label>SES region<input data-f="sesRegion" value="${esc(p.sesRegion||'eu-west-3')}"></label><label>SES configuration set<input data-f="sesConfigSet" value="${esc(p.sesConfigSet)}"></label><label>AWS profile<input data-f="awsProfile" value="${esc(p.awsProfile||'default')}"></label><label>Test address (your own)<input data-f="testEmail" type="email" value="${esc(p.testEmail)}" placeholder="you@…"></label><label>Send to<select data-f="sendTo"><option value="all"${p.sendTo!=='verified'?' selected':''}>All addresses</option><option value="verified"${p.sendTo==='verified'?' selected':''}>Checked addresses only</option></select></label><label>Emails a day at most<input data-f="dailyLimit" type="number" min="1" value="${esc(p.dailyLimit||20)}"></label></div><label>Presentation links, one per line, such as "English: https://…" (all of them go where {Lien} is)<textarea data-f="link" rows="3">${esc(p.link)}</textarea></label><label>Pitch<textarea data-f="pitch">${esc(p.pitch)}</textarea></label><label>Signature, added to every email (name, links, legal notice)<textarea data-f="signature" rows="6">${esc(p.signature)}</textarea></label><div class="row" style="margin-top:8px"><button class="go" data-save>Save</button><span class="sub">${[...S.deals.values()].filter(d=>d.productId===p.id).length} deals · ${[...(S.sends?.values()||[])].filter(x=>x.productId===p.id&&String(x.at).startsWith(status.today)).length} emails sent today</span></div></section>`).join('')}
+ return `${picker('data-ptab',ps.map(p=>({id:p.id,label:p.name||'(no name)'})),prodSel,`<button data-ptab="new" aria-pressed="${prodSel==='new'}">+ New product</button>`)}
+ ${ps.filter(p=>p.id===prodSel).map(p=>`<section class="box" data-p="${esc(p.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(p.name)}"></label><label>Sender address<input data-f="fromEmail" type="email" value="${esc(p.fromEmail)}" placeholder="contact@…"></label><label>Sender name<input data-f="fromName" value="${esc(p.fromName)}"></label><label>SES region<input data-f="sesRegion" value="${esc(p.sesRegion||'eu-west-3')}"></label><label>SES configuration set<input data-f="sesConfigSet" value="${esc(p.sesConfigSet)}"></label><label>AWS profile<input data-f="awsProfile" value="${esc(p.awsProfile||'default')}"></label><label>Test address (your own)<input data-f="testEmail" type="email" value="${esc(p.testEmail)}" placeholder="you@…"></label><label>Send to<select data-f="sendTo"><option value="all"${p.sendTo!=='verified'?' selected':''}>All addresses</option><option value="verified"${p.sendTo==='verified'?' selected':''}>Checked addresses only</option></select></label><label>Emails a day at most (0 = no limit)<input data-f="dailyLimit" type="number" min="0" value="${esc(p.dailyLimit??20)}"></label></div><label>Presentation links, one per line, such as "English: https://…" (all of them go where {Lien} is)<textarea data-f="link" rows="3">${esc(p.link)}</textarea></label><label>Pitch<textarea data-f="pitch">${esc(p.pitch)}</textarea></label><label>Signature, added to every email (name, links, legal notice)<textarea data-f="signature" rows="6">${esc(p.signature)}</textarea></label><div class="row" style="margin-top:8px"><button class="go" data-save>Save</button><span class="sub">${[...S.deals.values()].filter(d=>d.productId===p.id).length} deals · ${[...(S.sends?.values()||[])].filter(x=>x.productId===p.id&&String(x.at).startsWith(status.today)).length} emails sent today</span></div></section>`).join('')}
 ${prodSel!=='new'?'':`<section class="box"><h3>Add a product</h3><div class="grid"><label>Name<input id="np-name"></label></div><label>Presentation links, one per line<textarea id="np-link" rows="2" placeholder="https://"></textarea></label><label>Pitch<textarea id="np-pitch"></textarea></label>
  <label style="margin-top:8px"><span>Also open a deal for every company already in the CRM</span><select id="np-all"><option value="no">No</option><option value="yes">Yes</option></select></label>
  <button class="go" id="np-add" style="margin-top:8px">Add product</button></section>`}`;
@@ -268,13 +282,14 @@ $('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
 $('#prod').addEventListener('change',e=>{prod=e.target.value;$('#main').innerHTML='';render()});
 $('#funnel').addEventListener('click',e=>{const b=e.target.closest('.frow');if(!b)return;view='list';fStage=b.dataset.st;$('#main').innerHTML='';render()});
 $('#main').addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;render()}});
-$('#main').addEventListener('change',e=>{if(e.target.id==='fs'){fStage=e.target.value;render()}if(e.target.id==='fp'){fPri=e.target.value;render()}});
+$('#main').addEventListener('change',e=>{const pk=e.target.dataset?.pick;if(pk==='data-tab'){tplSel=e.target.value;render();return}if(pk==='data-ptab'){prodSel=e.target.value;render();return}if(e.target.id==='fs'){fStage=e.target.value;render()}if(e.target.id==='fp'){fPri=e.target.value;render()}});
 $('#main').addEventListener('click',async e=>{
  const r=e.target.closest('[data-id]');if(r){openDeal(r.dataset.id);return}
  const b=e.target.closest('button');if(!b)return;
  const box=b.closest('[data-t],[data-p]');
  if(b.hasAttribute('data-save')&&box){const o={};box.querySelectorAll('[data-f]').forEach(i=>o[i.dataset.f]=i.type==='number'?+i.value:i.value);b.blur();await upd(box.dataset.t?'templates':'products',box.dataset.t||box.dataset.p,o);toast('Saved');render()}
  if(b.hasAttribute('data-del')&&box){if(b.dataset.sure){db.collection('templates').doc(box.dataset.t).delete().catch(fail)}else{b.dataset.sure=1;b.textContent='Press again to delete'}}
+ if(b.hasAttribute('data-navmode')){localStorage.setItem('dovy-crm-nav',b.dataset.navmode);render();return}
  if(b.hasAttribute('data-tab')){tplSel=b.dataset.tab;render();return}
  if(b.hasAttribute('data-ptab')){prodSel=b.dataset.ptab;render();return}
  if(b.id==='newtpl'){const p=prod!=='all'?prod:[...S.products.keys()][0];const id='t-'+Date.now().toString(36);tplSel=id;await put('templates',id,{id,productId:p,name:'New template',subject:'',body:'',setStage:'Email sent',days:7,order:Date.now()})}

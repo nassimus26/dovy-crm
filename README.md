@@ -65,7 +65,9 @@ data or send email through it.
    `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, or
    else the profile named on the product from `~/.aws/credentials`.
 6. In the page, under **Products**, set the sender address and name, the SES
-   region, the configuration set, the AWS profile and the daily limit.
+   region, the configuration set, the AWS profile, your own test address and
+   the daily limit (0 means no limit of Dovy CRM's own; SES still applies
+   your account's quota: 200 a day in the sandbox).
 
 Before each email, Dovy CRM refuses to send when the contact opted out, the
 address already got an email today, the product's daily limit is reached, or

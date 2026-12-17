@@ -144,7 +144,9 @@ fun sendOne(s: Store, settings: Settings, req: Request): Response {
     let sends = s.list("sends").ok() ?? []
     let limit = number(product, "dailyLimit", 20)
     let sentToday = sends.filter { text(it, "productId") == productId and text(it, "at").startsWith(day) }
-    if sentToday.count >= limit {
+    // 0 (or less) means no limit of our own; Amazon SES still applies the
+    // account's sending quota.
+    if limit > 0 and sentToday.count >= limit {
         return refusal(429, "already $limit emails today for ${text(product, "name")}: the daily limit. Raise it under Products, or send tomorrow")
     }
     if sentToday.any({ text(it, "to") == to }) {
