@@ -449,7 +449,10 @@ function drawer(){
  const c=co(d),cts=contactsOf(d.companyId);
  const acts=[...S.activities.values()].filter(a=>a.dealId===d.id).sort((a,b)=>a.at<b.at?1:-1);
  const ts=[...S.templates.values()].filter(t=>t.productId===d.productId).sort((a,b)=>(a.order||0)-(b.order||0));
+ if(compose.deal!==d.id)compose={deal:d.id};
+ const c0=compose.c;
  if(!compose.c||!cts.some(x=>x.id===compose.c))compose.c=(d.draft?.contactId&&cts.some(x=>x.id===d.draft.contactId)?d.draft.contactId:(cts.find(x=>x.email&&!x.optOut)||cts[0])?.id);
+ if(compose.c!==c0&&compose.t){const cur=S.templates.get(compose.t);compose.t=variant(cur?.enOf?S.templates.get(cur.enOf)||cur:cur,S.contacts.get(compose.c))?.id}
  if(!compose.t||!S.templates.has(compose.t))compose.t=variant(ts.find(x=>!x.enOf)||ts[0],S.contacts.get(compose.c))?.id;
  const t=S.templates.get(compose.t),ct=S.contacts.get(compose.c);
  const dft=d.draft?.body&&!compose.noDraft&&(!d.draft.contactId||d.draft.contactId===compose.c)?d.draft:null;
