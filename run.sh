@@ -6,10 +6,14 @@
 #   ./run.sh --allow-sending              start with sending through Amazon SES on
 #   ./run.sh --port 8500 --data DIR       other options go to dovy_crm as they are
 #
-# It uses the Dovy checkout beside this folder (../dovy), as the build
-# needs its Dovy-DB sources, and builds that checkout's compiler first
-# (with nice, so the machine stays usable). Cargo only rebuilds it when
-# ../dovy changed.
+# The compiler comes from the Dovy checkout beside this folder (../dovy, or
+# DOVY_DIR); the build also needs its Dovy-DB sources. Your checkout is never
+# changed: run.sh fetches origin/main into it and builds from a separate git
+# worktree at $DOVY_DIR/target/crm-dovy (ignored by git), so the CRM always
+# builds with the published compiler even when ../dovy holds other work.
+# DOVY_REF=local builds ../dovy exactly as it is; DOVY_REF=<ref> picks a ref.
+# Builds run under nice, so the machine stays usable; Cargo only rebuilds
+# what changed.
 set -e
 cd "$(dirname "$0")"
 
@@ -20,12 +24,31 @@ if [ ! -d "$DOVY_DIR" ]; then
     exit 1
 fi
 
+DOVY_REF="${DOVY_REF:-origin/main}"
+SRC="$DOVY_DIR"
+if [ "$DOVY_REF" != "local" ] && git -C "$DOVY_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+    if [ "$DOVY_REF" = "origin/main" ]; then
+        echo "== Fetching origin/main into $DOVY_DIR"
+        git -C "$DOVY_DIR" fetch --quiet origin main:refs/remotes/origin/main ||
+            echo "   (fetch failed, using the origin/main already there)" >&2
+    fi
+    SRC="$(cd "$DOVY_DIR" && pwd)/target/crm-dovy"
+    if [ ! -e "$SRC/.git" ]; then
+        git -C "$DOVY_DIR" worktree prune
+        mkdir -p "$DOVY_DIR/target"
+        git -C "$DOVY_DIR" worktree add --detach --quiet "$SRC" "$DOVY_REF"
+    else
+        git -C "$SRC" checkout --detach --quiet "$DOVY_REF"
+    fi
+    echo "== Dovy sources: $DOVY_REF ($(git -C "$SRC" log --oneline -1))"
+fi
+
 if command -v cargo >/dev/null 2>&1; then
-    echo "== Building the Dovy compiler in $DOVY_DIR"
-    (cd "$DOVY_DIR" && nice -n 19 cargo build --release -p dovy_cli --bin dovy)
-    DOVY="$DOVY_DIR/target/release/dovy"
-elif [ -x "$DOVY_DIR/target/release/dovy" ]; then
-    DOVY="$DOVY_DIR/target/release/dovy"
+    echo "== Building the Dovy compiler in $SRC"
+    (cd "$SRC" && nice -n 19 cargo build --release -p dovy_cli --bin dovy)
+    DOVY="$SRC/target/release/dovy"
+elif [ -x "$SRC/target/release/dovy" ]; then
+    DOVY="$SRC/target/release/dovy"
 else
     echo "Cargo (Rust) is needed to build the Dovy compiler: https://rustup.rs" >&2
     exit 1
