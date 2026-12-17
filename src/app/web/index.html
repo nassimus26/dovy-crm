@@ -4,32 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Dovy CRM</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--sea:#0a2540;--sky:#8fd3ff;--pink:#ff5c8a;--bg:light-dark(#f4f7fb,#071a2e);--card:light-dark(#fff,#0f2d4d);--ink:light-dark(#0a2540,#eaf4ff);--mut:light-dark(#4d6580,#9fb6cf);--line:light-dark(#d6e0ea,#1f4166)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{color-scheme:dark;--bg:light-dark(#f4f5f7,#0e0f11);--card:light-dark(#fff,#191919);--sunk:light-dark(#f1f2f4,#222325);--line:light-dark(#e3e4e7,#303234);--ink:light-dark(#191919,#efefef);--mut:light-dark(#5f6368,#a0a3a8);--sky:light-dark(#1b64be,#6aabf1);--accent-ink:light-dark(#fff,#0b1a2c);--wash:light-dark(#e6effb,#1a2a3d);--pink:#dc3c3d;--high:#f18a59;--medium:#fbb315;--low:#7d8798;--good:#0aac23;--sea:var(--card)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=system]{color-scheme:light dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
-header{background:var(--sea);color:#fff;padding:18px 20px 0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Roboto,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--card);color:var(--ink);padding:14px 20px 0;border-bottom:1px solid var(--line)}
 .top{max-width:1240px;margin:auto;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-h1{font-weight:300;font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 auto 0 0}
-h1 b{font-weight:700;color:var(--sky)}
+h1{font-weight:650;font-size:22px;letter-spacing:-.015em;line-height:1.1;margin:0 auto 0 0}
+h1 b{font-weight:650;color:var(--sky)}
 .brand{display:flex;align-items:center;gap:12px}
-.brand img{height:44px;width:auto;flex:none}
-select,input,textarea,button{font:inherit;font-size:16px;color:inherit}
-select,input,textarea{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:44px;width:100%}
+.brand img{height:30px;width:auto;flex:none}
+select,input,textarea,button{font:inherit;font-size:15px;color:inherit}
+select,input,textarea{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px 12px;min-height:40px;width:100%}
 textarea{min-height:90px;resize:vertical}
-header select{background:#123559;border-color:#2b5683;color:#fff;width:auto}
-button{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);padding:8px 14px;cursor:pointer}
-button.go{background:var(--pink);border-color:var(--pink);color:#fff;font-weight:600}
-:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+header select{width:auto}
+button{min-height:40px;border-radius:9px;border:1px solid var(--line);background:var(--card);padding:8px 14px;cursor:pointer;font-weight:540}button:hover:not(:disabled){background:var(--sunk)}
+button.go,button.go:hover:not(:disabled){background:var(--sky);border-color:var(--sky);color:var(--accent-ink);font-weight:600}
+:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
 nav{max-width:1240px;margin:14px auto 0;display:flex;gap:4px;overflow-x:auto}
-nav button{background:none;border:0;color:#bcd4ec;border-radius:8px 8px 0 0;padding:10px 16px}
-nav button[aria-pressed=true]{background:var(--bg);color:var(--ink);font-weight:600}
+nav button{background:none;border:0;color:var(--mut);border-radius:8px;padding:9px 12px;display:flex;align-items:center;gap:8px}nav button:hover{background:var(--sunk);color:var(--ink)}nav .cnt{margin-left:auto;font-size:12px;color:var(--mut);background:var(--sunk);border-radius:99px;padding:0 7px}
+nav button[aria-pressed=true]{background:var(--wash);color:var(--ink);font-weight:600}
 .tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:12px 0 0}
 .tabs button{border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;background:none;color:var(--mut)}
-.tabs button[aria-pressed=true]{background:var(--card);border-color:var(--line);color:var(--ink);font-weight:600}
+.tabs button[aria-pressed=true]{background:var(--card);border-color:var(--line);color:var(--ink);font-weight:600;box-shadow:inset 0 2px 0 var(--sky)}
 .tabs+.box{border-top-left-radius:0;margin-top:0}
 .picker{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
 .picker select{min-width:16em;max-width:100%}
@@ -38,28 +36,28 @@ nav button[aria-pressed=true]{background:var(--bg);color:var(--ink);font-weight:
 .funnel[hidden]{display:none}
 .frow{display:grid;grid-template-columns:9em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:14px;cursor:pointer;background:none;border:0;padding:0;min-height:26px;text-align:start}
 .bar{height:18px;border-radius:4px;background:var(--sky);min-width:3px}
-.frow:nth-last-child(-n+3) .bar{background:var(--pink)}
+.frow:nth-last-child(-n+3) .bar{background:var(--high)}
 main{max-width:1240px;margin:auto;padding:12px 20px 60px}
 .tools{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
 .tools>*{flex:1 1 160px;width:auto}
 .tools input{flex:3 1 240px}
-table{width:100%;border-collapse:collapse;background:var(--card);border-radius:10px;overflow:hidden}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 th,td{padding:7px 10px;text-align:start;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-size:13px;color:var(--mut);font-weight:600}
-tbody tr{cursor:pointer}tbody tr:hover{background:light-dark(#eef5fc,#143a60)}
-.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:13px;background:light-dark(#e3eef9,#1d4670);white-space:nowrap}
-.pri-High{background:#ffd9e4;color:#8a0f35}.pri-Medium{background:#ffe9cc;color:#7a4400}.pri-Low{background:light-dark(#e7ecf1,#2a4561)}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--sunk)}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:13px;background:var(--sunk);border:1px solid var(--line);white-space:nowrap}
+.pri-High{color:var(--high);border-color:color-mix(in srgb,var(--high) 45%,transparent);background:color-mix(in srgb,var(--high) 14%,transparent)}.pri-Medium{color:var(--medium);border-color:color-mix(in srgb,var(--medium) 45%,transparent);background:color-mix(in srgb,var(--medium) 12%,transparent)}.pri-Low{color:var(--low)}
 .late{color:var(--pink);font-weight:700}
 .sub{color:var(--mut);font-size:14px}
 .board{display:flex;gap:12px;overflow-x:auto;padding-bottom:12px;scroll-snap-type:x proximity}
-.col{flex:0 0 250px;background:light-dark(#e8eff6,#0c2440);border-radius:10px;padding:10px;scroll-snap-align:start}
+.col{flex:0 0 250px;background:var(--sunk);border:1px solid var(--line);border-radius:14px;padding:10px;scroll-snap-align:start}
 .col h3{margin:0 0 8px;font-size:15px;display:flex;justify-content:space-between}
 .cardd{display:block;width:100%;text-align:start;background:var(--card);margin-bottom:8px;padding:10px;min-height:0}
 .cardd b{display:block}
 #drawer{position:fixed;inset:0 0 0 auto;width:min(var(--dw,620px),100%);background:var(--bg);border-left:1px solid var(--line);overflow-y:auto;padding:20px;transform:translateX(100%);transition:transform .2s;z-index:5;box-shadow:-10px 0 30px #0004}
 #drawer.on{transform:none}
 button:disabled{opacity:.45;cursor:not-allowed}
-.tag{display:inline-flex;align-items:center;gap:2px;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:500;background:light-dark(#efe6fb,#3d2a5c);white-space:nowrap}
+.tag{display:inline-flex;align-items:center;gap:2px;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:500;background:var(--wash);white-space:nowrap}
 .tag button{border:0;background:none;padding:0 2px;min-height:0;font-size:14px;line-height:1;color:inherit;cursor:pointer}
 .tags{flex-wrap:wrap;gap:6px;margin:6px 0}
 /* Split view: on a wide screen the open deal sits beside the list, and the
@@ -67,8 +65,10 @@ button:disabled{opacity:.45;cursor:not-allowed}
 #split{display:none;position:fixed;top:0;bottom:0;right:calc(var(--dw,620px) - 5px);width:10px;cursor:col-resize;z-index:6;touch-action:none}
 #split::after{content:"";position:absolute;inset:0 4px;background:var(--line)}
 #split:hover::after,#split.drag::after,#split:focus-visible::after{background:var(--sky)}
-@media(min-width:900px){body.split main,body.split header{max-width:none;margin-right:var(--dw,620px)}body.split #drawer{box-shadow:none;transition:none}body.split #split{display:block}body.split.dragging{user-select:none;cursor:col-resize}}
+@media(min-width:900px){body.split main,body.split .funnel{max-width:none;margin-right:var(--dw,620px)}body.split #drawer{box-shadow:none;transition:none}body.split #split{display:block}body.split.dragging{user-select:none;cursor:col-resize}}
 @media(prefers-reduced-motion:reduce){#drawer{transition:none}}
+/* Wide screens: the menu is a rail on the left, like the Cartocrypt dashboard. */
+@media(min-width:900px){body{padding-left:216px}header{position:fixed;inset:0 auto 0 0;width:216px;padding:18px 12px;border-bottom:0;border-right:1px solid var(--line);overflow-y:auto;z-index:4}.top{flex-direction:column;align-items:stretch;gap:10px}header select{width:100%}nav{flex-direction:column;margin:18px 0 0;gap:2px;overflow:visible}main,.funnel{max-width:1360px;padding-inline:clamp(16px,3vw,40px)}body.split header{margin-right:0}}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px}
 label{display:block;font-size:13px;color:var(--mut)}
 label>*{margin-top:3px}
@@ -78,7 +78,7 @@ details.fold>summary::before{content:"▸";color:var(--mut);width:1em}
 details.fold[open]>summary::before{content:"▾"}
 details.fold>summary h3{margin:0;font-size:inherit}
 details.fold[open]>summary{margin-bottom:10px}
-details.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:10px 0}
+details.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin:10px 0}
 .sumx{flex:1 1 100%;margin-inline-start:1.4em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 details.fold[open] .sumx{display:none}
 .fline{display:flex;flex-wrap:wrap;gap:6px}
@@ -88,19 +88,19 @@ details.fold[open] .sumx{display:none}
 .cline{display:flex;align-items:center;gap:10px}.cmain{flex:1;min-width:0;line-height:1.35;overflow-wrap:anywhere}
 .cmail{font-size:14px}
 .badge{display:inline-block;font-size:11px;padding:0 7px;border-radius:99px;border:1px solid var(--line);color:var(--mut);white-space:nowrap}
-.badge.ok{color:light-dark(#11743c,#7fe0a6);border-color:currentColor}.badge.bad{color:var(--pink);border-color:currentColor}
+.badge.ok{color:var(--good);border-color:currentColor}.badge.bad{color:var(--pink);border-color:currentColor}
 .icon{min-height:0;padding:4px 10px;font-size:15px}
 .cdet{margin-top:8px}
 .pbar{display:flex;height:10px;border-radius:99px;overflow:hidden;background:var(--line);margin:8px 0 4px}.pbar span{display:block}
-.s-sent{background:#2fbf71}.s-bad{background:var(--pink)}.s-warn{background:#f2b33d}.s-skip{background:light-dark(#b9c4d0,#4b5f75)}.s-run{background:var(--sky)}.s-q{background:light-dark(#d6e4f2,#24486e)}
+.s-sent{background:var(--good)}.s-bad{background:var(--pink)}.s-warn{background:#f2b33d}.s-skip{background:light-dark(#b9c4d0,#4b5f75)}.s-run{background:var(--sky)}.s-q{background:light-dark(#d6e4f2,#24486e)}
 .counters{display:flex;flex-wrap:wrap;gap:6px 16px;margin:6px 0 12px}
-.tst-sent,.cst-done{background:light-dark(#d5f5e3,#1d5a3a)}.tst-failed,.cst-cancelled{background:light-dark(#ffe0e8,#6b2238)}.tst-uncertain,.cst-paused{background:light-dark(#fff1d0,#6b5220)}.tst-skipped,.tst-cancelled{background:light-dark(#e8edf2,#2a3d52)}.cst-running,.tst-sending{background:var(--sky);color:#0a2540}
+.tst-sent,.cst-done{background:light-dark(#d5f5e3,#1d5a3a)}.tst-failed,.cst-cancelled{background:light-dark(#ffe0e8,#6b2238)}.tst-uncertain,.cst-paused{background:light-dark(#fff1d0,#6b5220)}.tst-skipped,.tst-cancelled{background:light-dark(#e8edf2,#2a3d52)}.cst-running,.tst-sending{background:var(--sky);color:var(--accent-ink)}
 .mailprev{background:#fff;color:#111;border-radius:8px;padding:12px}.mailprev .sub{color:#555}.mailprev pre{white-space:pre-wrap;font:inherit;margin:0}
 button.warn{background:var(--pink);color:#fff;border-color:var(--pink)}
 [data-camp]{cursor:pointer}
 code{font-size:.9em}
-section.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:14px 0}
-section.box h3{margin:0 0 10px;font-size:17px}
+section.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:14px 0}
+section.box h3{margin:0 0 10px;font-size:16px;font-weight:620}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .ct{border-top:1px solid var(--line);padding:10px 0}
 .ct:first-of-type{border-top:0}
@@ -108,18 +108,19 @@ section.box h3{margin:0 0 10px;font-size:17px}
 .act .sub{display:block}
 .dhead{position:sticky;top:-20px;margin:-20px -20px 12px;padding:14px 20px 10px;background:var(--bg);border-bottom:1px solid var(--line);z-index:2;display:flex;gap:12px;align-items:flex-start}
 .dhead>div{flex:1;min-width:0}.dhead h2{margin:0;font-size:26px;line-height:1.15;overflow-wrap:anywhere}.dhead p{margin:4px 0 0}
-tr.sel{background:light-dark(#dcebfa,#1a4673)}
+tr.sel{background:var(--wash)}
 .listhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}.listhead p{margin:0}
 .listfoot{display:flex;justify-content:flex-end;margin:10px 0}
-.pager{display:flex;gap:4px;align-items:center;flex-wrap:wrap}.pager button{min-height:0;padding:3px 10px;min-width:2.2em}.pager button[aria-current=page]{background:var(--sky);color:#0a2540;border-color:var(--sky);font-weight:700}
+.pager{display:flex;gap:4px;align-items:center;flex-wrap:wrap}.pager button{min-height:0;padding:3px 10px;min-width:2.2em}.pager button[aria-current=page]{background:var(--sky);color:var(--accent-ink);border-color:var(--sky);font-weight:700}
 .cdet input{text-overflow:ellipsis}
-#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--sea);color:#fff;padding:10px 16px;border-radius:8px;display:none;z-index:9}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--sunk);color:var(--ink);border:1px solid var(--line);padding:10px 16px;border-radius:8px;display:none;z-index:9}
 dialog{border:0;border-radius:12px;background:var(--bg);color:var(--ink);width:min(520px,94vw);padding:20px}
 dialog::backdrop{background:#0008}
 dialog.pv{width:min(760px,96vw);max-height:90vh;overflow:auto;background:#fff;color:#111}dialog.pv .pvh{color:#555;margin:0}dialog.pv .pvb{white-space:pre-wrap;font-family:Arial,sans-serif;font-size:15px;line-height:1.45}
-.note{background:light-dark(#fff3f6,#3a1526);border-left:3px solid var(--pink);padding:8px 12px;border-radius:6px;font-size:14px}
+.note{background:color-mix(in srgb,var(--pink) 10%,var(--card));border-left:3px solid var(--pink);padding:8px 12px;border-radius:6px;font-size:14px}
 @media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut)}.stack td:empty{display:none}}
 </style>
+<script>{const t=localStorage.getItem('dovy-crm-theme');if(t)document.documentElement.dataset.theme=t}</script>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <link rel="icon" href="data:image/png;base64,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">
 </head>
@@ -136,6 +137,7 @@ dialog.pv{width:min(760px,96vw);max-height:90vh;overflow:auto;background:#fff;co
   <button data-v="camp" aria-pressed="false">Campaigns</button>
   <button data-v="tpl" aria-pressed="false">Email templates</button>
   <button data-v="prods" aria-pressed="false">Products</button>
+  <button data-v="set" aria-pressed="false">Settings</button>
  </nav>
 </header>
 <div class="funnel" id="funnel"></div>
@@ -165,7 +167,9 @@ const deals=()=>[...S.deals.values()].filter(d=>prod==='all'||d.productId===prod
 const co=d=>S.companies.get(d.companyId)||{name:'(company removed)'};
 const contactsOf=cid=>[...S.contacts.values()].filter(c=>c.companyId===cid);
 const tagsOf=c=>Array.isArray(c?.tags)?c.tags:[];
-const allTags=()=>[...new Set([...S.companies.values()].flatMap(tagsOf))].sort((a,b)=>a.localeCompare(b));
+// A tag's colour, chosen under Settings; text stays readable on it.
+const tagStyle=t=>{const c=S.prefs?.get('global')?.tagColors?.[t];if(!c)return '';const n=parseInt(c.slice(1),16),l=((n>>16)*299+((n>>8)&255)*587+(n&255)*114)/1000;return ` style="background:${c};color:${l>150?'#111':'#fff'}"`};
+const allTags=()=>[...new Set([...(S.prefs?.get('global')?.tags||[]),...[...S.companies.values()].flatMap(tagsOf)])].sort((a,b)=>a.localeCompare(b));
 // Folded sections: open or closed, remembered in this browser.
 const SEC=JSON.parse(localStorage.getItem('dovy-crm-sec')||'{}');
 const SEC_DEF={about:false,contacts:true,email:true,activity:false,funnel:false,sending:false,help:false};
@@ -208,7 +212,7 @@ function renderList(){
  return `${listTools()}
  <div class="listhead"><p class="sub">${n?`${page*PER+1}–${page*PER+ds.length} of ${n} deal${n===1?'':'s'}`:'No deal matches'}, sorted by next step date</p><span class="row" style="gap:8px"><button id="stagesbtn" class="icon" aria-pressed="${localStorage.getItem('dovy-crm-stages')==='1'}">${localStorage.getItem('dovy-crm-stages')==='1'?'Hide stages':'Show stages'}</button>${pg}</span></div>
  <table class="stack"><thead><tr><th>Company</th><th>Priority</th><th>Stage</th><th>Contact</th><th>Next step</th><th>Date</th></tr></thead><tbody>
- ${ds.map(d=>{const c=co(d);const ct=bestContact(d.companyId);return `<tr data-id="${esc(d.id)}"${d.id===openId?' class="sel"':''}><td><b>${esc(c.name)}</b>${tagsOf(c).map(t=>` <span class="tag">${esc(t)}</span>`).join('')}<br><span class="sub">${esc(c.sector)}${prod==='all'?' · '+esc(S.products.get(d.productId)?.name):''}</span></td><td><span class="pill pri-${esc(c.priority)}">${esc(c.priority)}</span></td><td><span class="pill">${esc(d.stage)}</span></td><td>${ct?esc(ct.name)+(ct.email?'':'<br><span class="sub">no email yet</span>'):'<span class="sub">none yet</span>'}</td><td>${esc(d.nextStep)}</td><td class="${d.nextDate&&d.nextDate<t&&isOpen(d)?'late':''}">${esc(d.nextDate)}</td></tr>`}).join('')}
+ ${ds.map(d=>{const c=co(d);const ct=bestContact(d.companyId);return `<tr data-id="${esc(d.id)}"${d.id===openId?' class="sel"':''}><td><b>${esc(c.name)}</b>${tagsOf(c).map(t=>` <span class="tag"${tagStyle(t)}>${esc(t)}</span>`).join('')}<br><span class="sub">${esc(c.sector)}${prod==='all'?' · '+esc(S.products.get(d.productId)?.name):''}</span></td><td><span class="pill pri-${esc(c.priority)}">${esc(c.priority)}</span></td><td><span class="pill">${esc(d.stage)}</span></td><td>${ct?esc(ct.name)+(ct.email?'':'<br><span class="sub">no email yet</span>'):'<span class="sub">none yet</span>'}</td><td>${esc(d.nextStep)}</td><td class="${d.nextDate&&d.nextDate<t&&isOpen(d)?'late':''}">${esc(d.nextDate)}</td></tr>`}).join('')}
  </tbody></table>${pg?`<div class="listfoot">${pg}</div>`:''}`;
 }
 function renderBoard(){
@@ -238,11 +242,35 @@ function renderTpl(){
  <div class="row" style="margin-top:8px"><button class="go" data-save>Save</button><button data-del>Delete</button></div></section>`).join('')||'<p class="sub">No template yet: press + New template.</p>'}`;
 }
 let prodSel=null;
+// ---------- settings (one place for what applies to the whole CRM) ----------
+function renderSettings(){const nm=navMode();
+ return `<section class="box"><h3 style="margin-top:0">Tests</h3><label>Your test address: tests from any deal or campaign go here<input id="testmail-g" type="email" value="${esc(prefs().testEmail||'')}" placeholder="you@…"></label>
+ <p class="sub">"Send a test to me" puts [TEST] in the subject; it is not logged and does not move the deal.</p></section>
+ <section class="box"><h3 style="margin-top:0">Sending</h3><p>${status.sending?'<b>Sending is on.</b> Start on a campaign and "Send with Amazon SES" on a deal email real people.':'<b>Sending is off.</b> Nothing can leave. To turn it on, restart the CRM with <code>./run.sh --allow-sending</code>.'}</p>
+ <p class="sub">Sender address, sender name, signature and Amazon settings belong to each product: see Products.</p></section>
+ <section class="box"><h3 style="margin-top:0">Tags</h3><p class="sub">Tags group companies, for the To do filter and for campaigns. Add one here and pick it on a company (it suggests as you type), or type a new one on a company.</p>
+ <div class="row"><input id="tag-new" placeholder="New tag, e.g. DORA 2027" style="flex:1 1 200px;width:auto"><button class="go" id="tag-add">Add tag</button></div>
+ ${allTags().map(t=>{const n=[...S.companies.values()].filter(c=>tagsOf(c).includes(t)).length;return `<div class="row" data-tag="${esc(t)}" style="margin-top:6px;align-items:center"><span class="tag"${tagStyle(t)}>${esc(t)}</span><input value="${esc(t)}" data-tagname aria-label="Rename" style="flex:1 1 180px;width:auto"><input type="color" data-tagcolor value="${esc(prefs().tagColors?.[t]||'#2b4a6b')}" aria-label="Colour" style="width:44px;padding:2px"><span class="sub">${n} compan${n===1?'y':'ies'}</span><button data-tagdel data-n="${n}">Delete</button></div>`}).join('')||'<p class="sub">No tag yet.</p>'}</section>
+ <section class="box"><h3 style="margin-top:0">Display</h3><label>Theme<select id="set-theme"><option value="dark">Dark</option><option value="light"${localStorage.getItem('dovy-crm-theme')==='light'?' selected':''}>Light</option><option value="system"${localStorage.getItem('dovy-crm-theme')==='system'?' selected':''}>Like the computer</option></select></label><label>Many templates or products<select id="set-nav"><option value="auto"${nm==='auto'?' selected':''}>Tabs, a list past ${NAV_TABS_MAX}</option><option value="tabs"${nm==='tabs'?' selected':''}>Always tabs</option><option value="select"${nm==='select'?' selected':''}>Always a list</option></select></label>
+ <label class="row" style="color:var(--ink);margin-top:10px"><input type="checkbox" id="set-stages" style="width:22px;min-height:22px"${localStorage.getItem('dovy-crm-stages')==='1'?' checked':''}> Show the stage bars above the To do list</label></section>`}
+// Where you are (page, chosen template, product, campaign, open deal) lives in the address, so a refresh or the Back button keeps it.
+function saveLoc(){const h=new URLSearchParams();h.set('v',view);if(view==='tpl'&&tplSel)h.set('t',tplSel);if(view==='prods'&&prodSel)h.set('p',prodSel);if(view==='camp'&&campSel)h.set('c',campSel);if(view==='list'){if(page)h.set('pg',page);if(fStage!=='open')h.set('s',fStage);if(fPri)h.set('pr',fPri);if(fTag)h.set('tg',fTag);if(q)h.set('q',q)}if(openId)h.set('d',openId);
+ const n='#'+h.toString();if(location.hash!==n)history.replaceState(null,'',n)}
+function loadLoc(){const h=new URLSearchParams(location.hash.slice(1));const v=h.get('v');if(['list','board','camp','tpl','prods','set'].includes(v))view=v;
+ tplSel=h.get('t')||tplSel;prodSel=h.get('p')||prodSel;campSel=h.get('c')||campSel;page=+(h.get('pg')||0);fStage=h.get('s')??'open';fPri=h.get('pr')||'';fTag=h.get('tg')||'';q=h.get('q')||'';openId=h.get('d')||openId;
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===view))}
+async function setPrefs(ch){document.activeElement?.blur();await db.collection('prefs').doc('global').set({...prefs(),...ch})}
+async function renameTag(from,to){document.activeElement?.blur();for(const c of [...S.companies.values()])if(tagsOf(c).includes(from)){const ts=[...new Set(tagsOf(c).map(t=>t===from?to:t).filter(Boolean))];await db.collection('companies').doc(c.id).update({tags:ts})}
+ const g=prefs(),cols={...(g.tagColors||{})};if(to&&cols[from])cols[to]=cols[from];delete cols[from];
+ await setPrefs({tags:[...new Set((g.tags||[]).map(t=>t===from?to:t).filter(Boolean))],tagColors:cols});if(fTag===from)fTag=to||''}
+function navCounts(){const ds=[...S.deals.values()].filter(d=>prod==='all'||d.productId===prod);const open=ds.filter(d=>!['Won','Lost','Do not contact'].includes(d.stage)).length;const run=[...(S.campaigns?.values()||[])].filter(c=>c.status==='running').length;
+ const n={list:open,board:ds.length,camp:run||'',tpl:[...S.templates.values()].filter(t=>prod==='all'||t.productId===prod).length,prods:S.products.size};
+ document.querySelectorAll('nav button').forEach(b=>{let c=b.querySelector('.cnt');const v=n[b.dataset.v];if(v===undefined||v===''){c?.remove();return}if(!c){c=document.createElement('span');c.className='cnt';b.append(c)}c.textContent=v})}
 function renderProds(){
  const ps=[...S.products.values()];
  if(prodSel!=='new'&&!ps.some(p=>p.id===prodSel))prodSel=ps[0]?.id||'new';
  return `${picker('data-ptab',ps.map(p=>({id:p.id,label:p.name||'(no name)'})),prodSel,`<button data-ptab="new" aria-pressed="${prodSel==='new'}">+ New product</button>`)}
- ${ps.filter(p=>p.id===prodSel).map(p=>`<section class="box" data-p="${esc(p.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(p.name)}"></label><label>Sender address<input data-f="fromEmail" type="email" value="${esc(p.fromEmail)}" placeholder="contact@…"></label><label>Sender name<input data-f="fromName" value="${esc(p.fromName)}"></label><label>Test address (your own, for every product)<input id="testmail-g" type="email" value="${esc(testAddr(p))}" placeholder="you@…"></label><label>Send to<select data-f="sendTo"><option value="all"${p.sendTo!=='verified'?' selected':''}>All addresses</option><option value="verified"${p.sendTo==='verified'?' selected':''}>Checked addresses only</option></select></label><label>Emails a day at most (0 = no limit)<input data-f="dailyLimit" type="number" min="0" value="${esc(p.dailyLimit??0)}"></label></div>
+ ${ps.filter(p=>p.id===prodSel).map(p=>`<section class="box" data-p="${esc(p.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(p.name)}"></label><label>Sender address<input data-f="fromEmail" type="email" value="${esc(p.fromEmail)}" placeholder="contact@…"></label><label>Sender name<input data-f="fromName" value="${esc(p.fromName)}"></label><label>Send to<select data-f="sendTo"><option value="all"${p.sendTo!=='verified'?' selected':''}>All addresses</option><option value="verified"${p.sendTo==='verified'?' selected':''}>Checked addresses only</option></select></label><label>Emails a day at most (0 = no limit)<input data-f="dailyLimit" type="number" min="0" value="${esc(p.dailyLimit??0)}"></label></div>
  ${fold('sending',`<span class="sub">Amazon SES settings: ${esc(p.sesRegion||'eu-west-3')} · ${esc(p.sesConfigSet||'no configuration set')} · profile ${esc(p.awsProfile||'default')}</span>`,`<div class="grid"><label>SES region<input data-f="sesRegion" value="${esc(p.sesRegion||'eu-west-3')}"></label><label>SES configuration set<input data-f="sesConfigSet" value="${esc(p.sesConfigSet)}"></label><label>AWS profile<input data-f="awsProfile" value="${esc(p.awsProfile||'default')}"></label></div>`,'')}<label>Presentation links, one per line, such as "English: https://…" (all of them go where {Lien} is)<textarea data-f="link" rows="3">${esc(p.link)}</textarea></label><label>Pitch<textarea data-f="pitch">${esc(p.pitch)}</textarea></label><label>Signature, added to every email (name, links, legal notice)<textarea data-f="signature" rows="6">${esc(p.signature)}</textarea></label><div class="row" style="margin-top:8px"><button class="go" data-save>Save</button><span class="sub">${[...S.deals.values()].filter(d=>d.productId===p.id).length} deals · ${[...(S.sends?.values()||[])].filter(x=>x.productId===p.id&&String(x.at).startsWith(status.today)).length} emails sent today</span></div></section>`).join('')}
 ${prodSel!=='new'?'':`<section class="box"><h3>Add a product</h3><div class="grid"><label>Name<input id="np-name"></label></div><label>Presentation links, one per line<textarea id="np-link" rows="2" placeholder="https://"></textarea></label><label>Pitch<textarea id="np-pitch"></textarea></label>
  <label style="margin-top:8px"><span>Also open a deal for every company already in the CRM</span><select id="np-all"><option value="no">No</option><option value="yes">Yes</option></select></label>
@@ -251,11 +279,11 @@ ${prodSel!=='new'?'':`<section class="box"><h3>Add a product</h3><div class="gri
 function render(){
  if(!db)return;
  renderProd();renderFunnel();
- document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===view));
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===view));navCounts();
  const a=document.activeElement;const m=$('#main');
  if(a&&m.contains(a)&&a.matches('textarea,input:not([type=search]):not([type=checkbox]):not([type=radio])'))return;
  const keep=a&&a.id==='q'?[a.selectionStart]:null;
- m.innerHTML=view==='list'?renderList():view==='board'?renderBoard():view==='camp'?renderCampaigns():view==='tpl'?renderTpl():renderProds();
+ m.innerHTML=view==='list'?renderList():view==='board'?renderBoard():view==='camp'?renderCampaigns():view==='tpl'?renderTpl():view==='set'?renderSettings():renderProds();saveLoc();
  if(view==='list'){$('#fs').value=fStage;$('#fp').value=fPri;$('#ft').value=fTag;if(keep){$('#q').focus();$('#q').setSelectionRange(keep[0],keep[0])}}
 }
 
@@ -352,6 +380,11 @@ function renderCampaign(c){
 }
 async function campAction(id,action,extra){try{await call('POST','/api/campaigns/'+encodeURIComponent(id)+'/'+action,extra||{});await refresh()}catch(e){toast(e.message)}}
 $('#main').addEventListener('change',e=>{
+ if(e.target.dataset.tagname!==undefined){const from=e.target.closest('[data-tag]').dataset.tag,to=e.target.value.trim();if(!to){e.target.value=from;return toast('A tag needs a name: use Delete to remove it')}if(to!==from){if(allTags().includes(to))return toast('That tag exists');renameTag(from,to).then(()=>toast('Tag renamed on every company'))}return}
+ if(e.target.dataset.tagcolor!==undefined){const t=e.target.closest('[data-tag]').dataset.tag;setPrefs({tagColors:{...(prefs().tagColors||{}),[t]:e.target.value}});return}
+ if(e.target.id==='set-theme'){localStorage.setItem('dovy-crm-theme',e.target.value);document.documentElement.dataset.theme=e.target.value;return}
+ if(e.target.id==='set-nav'){localStorage.setItem('dovy-crm-nav',e.target.value);render();return}
+ if(e.target.id==='set-stages'){localStorage.setItem('dovy-crm-stages',e.target.checked?'1':'0');render();return}
  if(e.target.id==='testmail-g'){const v=e.target.value.trim();if(v&&!e.target.checkValidity())return toast('That is not an email address');db.collection('prefs').doc('global').set({...prefs(),testEmail:v}).then(()=>{toast(v?'Test address saved':'Test address cleared');refresh()});return}
  const m=e.target.id.match(/^cf-(\w+)$/);if(!m)return;
  const k=m[1];if(k==='name')return;cf[k]=e.target.type==='checkbox'?e.target.checked:e.target.type==='number'?+e.target.value:e.target.value;
@@ -405,6 +438,7 @@ function fill(t,d,ct){
 function drawer(){
  const d=S.deals.get(openId);const dr=$('#drawer');
  document.body.classList.toggle('split',!!d);
+ saveLoc();
  if(!d){dr.classList.remove('on');return}
  const c=co(d),cts=contactsOf(d.companyId);
  const acts=[...S.activities.values()].filter(a=>a.dealId===d.id).sort((a,b)=>a.at<b.at?1:-1);
@@ -420,7 +454,7 @@ function drawer(){
  <label>Priority<select data-c="priority">${PRI.map(s=>`<option${s===c.priority?' selected':''}>${s}</option>`).join('')}</select></label>
  <label>Next step<input data-d="nextStep" value="${esc(d.nextStep)}"></label><label>Next step date<input type="date" data-d="nextDate" value="${esc(d.nextDate)}"></label></div>
  <p class="sub">Last contact: ${esc(d.lastContact||'never')}</p>
- <div class="row tags" aria-label="Tags">${tagsOf(c).map(t=>`<span class="tag">${esc(t)} <button data-untag="${esc(t)}" aria-label="Remove tag ${esc(t)}">×</button></span>`).join('')}<input id="addtag" list="taglist" placeholder="Add a tag, new or existing (Enter)" style="flex:1 1 200px;width:auto"><datalist id="taglist">${allTags().filter(t=>!tagsOf(c).includes(t)).map(t=>`<option value="${esc(t)}">`).join('')}</datalist></div>
+ <div class="row tags" aria-label="Tags">${tagsOf(c).map(t=>`<span class="tag"${tagStyle(t)}>${esc(t)} <button data-untag="${esc(t)}" aria-label="Remove tag ${esc(t)}">×</button></span>`).join('')}<input id="addtag" list="taglist" placeholder="Add a tag, new or existing (Enter)" style="flex:1 1 200px;width:auto"><datalist id="taglist">${allTags().filter(t=>!tagsOf(c).includes(t)).map(t=>`<option value="${esc(t)}">`).join('')}</datalist></div>
  ${fold('about',`<h3>About ${esc(c.name)}</h3><span class="sub sumx">${esc((d.notes||c.why||'').slice(0,90))}${(d.notes||c.why||'').length>90?'…':''}</span>`,`<label>Why they could buy<textarea data-c="why">${esc(c.why)}</textarea></label>
  <label>Notes on this deal<textarea data-d="notes">${esc(d.notes)}</textarea></label>`)}
  ${fold('contacts',`<h3>Contacts at ${esc(c.name)} <span class="sub">${cts.length}</span></h3>`,`
@@ -434,7 +468,7 @@ function drawer(){
  <label>To address<input id="mto" readonly value="${esc(ct?.email||'')}"></label>
  ${dft?`<p class="note">Saved draft${dft.note?': '+esc(dft.note):''}. <button data-nodraft>Use the template instead</button></p>`:''}<label>Subject<input id="msub" value="${esc(dft?dft.subject:f(t?.subject))}"></label><label>Body<textarea id="mbody" rows="14">${esc(dft?dft.body:tidy(f(t?.body))+(S.products.get(d.productId)?.signature?'\n\n'+f(S.products.get(d.productId).signature):''))}</textarea></label>
  <div class="row" style="margin-top:8px"><button id="prev">Preview</button><button id="cpsub">Copy subject</button><button id="cpbody">Copy body</button><button id="sent"${ct?.optOut?' disabled':''}>Mark as sent</button><button class="go" id="ses"${ct?.optOut||!status.sending?' disabled':''}>Send with Amazon SES</button></div>
- <div class="row" style="margin-top:8px"><label style="flex:1 1 220px">Your test address (the same for every product and deal)<input id="testmail" type="email" placeholder="you@…" value="${esc(testAddr(S.products.get(d.productId)))}"></label></div>
+ <div class="row" style="margin-top:8px"><label style="flex:1 1 220px">Your test address (also under Settings)<input id="testmail" type="email" placeholder="you@…" value="${esc(testAddr(S.products.get(d.productId)))}"></label></div>
  <div class="row" style="margin-top:8px"><button id="tme">Send a test to me</button><button id="tbounce">Test a bounce</button></div>
  ${fold('help','<span class="sub">How sending and tests work</span>',`<p class="sub">A test goes to your test address with [TEST] in the subject; it is not logged and does not move the deal. "Test a bounce" sends to Amazon's address that always bounces (bounce@simulator.amazonses.com, it does not hurt your reputation): the bounce notice should then arrive in the sender's mailbox.</p>
  <p class="sub">${status.sending?'Send with Amazon SES sends it now, from '+esc(S.products.get(d.productId)?.fromEmail||'(no sender set under Products)')+', logs it and moves the deal to "'+esc(t?.setStage)+'".':'Sending is off: start dovy-crm with --allow-sending to send from here.'} Or copy it into your mailbox, send it, and press Mark as sent.</p>`,'helpf')}`:'<p class="sub">No template for this product yet: add one under Email templates.</p>'}`)}
@@ -496,9 +530,10 @@ $('#drawer').addEventListener('click',async e=>{
 });
 
 // ---------- main ----------
-$('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;$('#main').innerHTML='';render()});
+$('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-pressed',x===b));$('#main').innerHTML='';render()});
 $('#prod').addEventListener('change',e=>{prod=e.target.value;$('#main').innerHTML='';render()});
 $('#funnel').addEventListener('click',e=>{const b=e.target.closest('.frow,.fchip');if(b)e.preventDefault();if(!b)return;view='list';fStage=b.dataset.st;page=0;$('#main').innerHTML='';render()});
+$('#main').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='tag-new'){e.preventDefault();$('#tag-add').click()}});
 $('#main').addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;page=0;render()}});
 $('#main').addEventListener('change',e=>{const pk=e.target.dataset?.pick;if(pk==='data-tab'){tplSel=e.target.value;render();return}if(pk==='data-ptab'){prodSel=e.target.value;render();return}if(e.target.id==='fs'){fStage=e.target.value;page=0;render()}if(e.target.id==='fp'){fPri=e.target.value;page=0;render()}if(e.target.id==='ft'){fTag=e.target.value;page=0;render()}});
 $('#main').addEventListener('click',async e=>{
@@ -510,6 +545,8 @@ $('#main').addEventListener('click',async e=>{
  if(b.hasAttribute('data-save')&&box){const o={};box.querySelectorAll('[data-f]').forEach(i=>o[i.dataset.f]=i.type==='number'?+i.value:i.value);b.blur();await upd(box.dataset.t?'templates':'products',box.dataset.t||box.dataset.p,o);toast('Saved');render()}
  if(b.hasAttribute('data-del')&&box){if(b.dataset.sure){db.collection('templates').doc(box.dataset.t).delete().catch(fail)}else{b.dataset.sure=1;b.textContent='Press again to delete'}}
  if(b.hasAttribute('data-navmode')){localStorage.setItem('dovy-crm-nav',b.dataset.navmode);render();return}
+ if(b.id==='tag-add'){const v=$('#tag-new').value.trim();if(!v)return toast('Type the tag first');if(allTags().some(t=>t.toLowerCase()===v.toLowerCase()))return toast('That tag exists');await setPrefs({tags:[...(prefs().tags||[]),v]});toast('Tag added: pick it on a company');return}
+ if(b.hasAttribute('data-tagdel')){const t=b.closest('[data-tag]').dataset.tag;if(!b.dataset.sure){b.dataset.sure=1;b.textContent=`Press again: remove from ${b.dataset.n} compan${b.dataset.n==='1'?'y':'ies'}`;b.classList.add('warn');return}await renameTag(t,'');toast('Tag deleted');return}
  if(b.hasAttribute('data-tab')){tplSel=b.dataset.tab;render();return}
  if(b.hasAttribute('data-ptab')){prodSel=b.dataset.ptab;render();return}
  if(b.id==='newtpl'){const p=prod!=='all'?prod:[...S.products.keys()][0];const id='t-'+Date.now().toString(36);tplSel=id;await put('templates',id,{id,productId:p,name:'New template',subject:'',body:'',setStage:'Email sent',days:7,order:Date.now()})}
@@ -548,7 +585,8 @@ async function refresh(){
 const ref=(c,id)=>'/api/doc/'+c+'/'+encodeURIComponent(id);
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 db={collection:c=>({doc:id=>{id=id||newId();return{id,set:d=>call('PUT',ref(c,id),d).then(refresh),update:d=>call('PATCH',ref(c,id),d).then(refresh),delete:()=>call('DELETE',ref(c,id)).then(refresh)}},add:d=>{const id=newId();return call('PUT',ref(c,id),d).then(refresh)}})};
-refresh();setInterval(()=>{if(!document.hidden)refresh()},5000);
+window.addEventListener('popstate',()=>{loadLoc();drawer();render()});
+loadLoc();refresh().then(()=>{if(openId&&S.deals.has(openId))drawer();else openId=null;render()});setInterval(()=>{if(!document.hidden)refresh()},5000);
 }
 </script>
 </body>
