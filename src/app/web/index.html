@@ -235,7 +235,7 @@ function renderTpl(){
  const ts=[...S.templates.values()].filter(t=>prod==='all'||t.productId===prod).sort((a,b)=>(a.order||0)-(b.order||0));
  if(!ts.some(t=>t.id===tplSel))tplSel=ts[0]?.id;
  const pn=t=>prod==='all'&&S.products.size>1?' · '+(S.products.get(t.productId)?.name||''):'';
- return `<p class="sub">Placeholders: {Prénom} {Nom} {Entreprise} {Produit} {Lien} {Expéditeur} {Source}. The product\'s signature (under Products) is added after the body, so templates don\'t repeat it. "Mark as sent" moves the deal to the stage below and sets the next date.</p>
+ return `<p class="sub">Placeholders: {Prénom} {Nom} {Entreprise} {d'Entreprise} {Produit} {Lien} {Expéditeur} {Source}. The product\'s signature (under Products) is added after the body, so templates don\'t repeat it. "Mark as sent" moves the deal to the stage below and sets the next date.</p>
  ${picker('data-tab',ts.map(t=>({id:t.id,label:(t.name||'(no name)')+pn(t)})),tplSel,'<button id="newtpl">+ New template</button>')}
  ${ts.filter(t=>t.id===tplSel).map(t=>`<section class="box" data-t="${esc(t.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(t.name)}"></label><label>Product<select data-f="productId">${[...S.products.values()].map(p=>`<option value="${esc(p.id)}"${p.id===t.productId?' selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label>After sending, stage<select data-f="setStage">${STAGES.map(s=>`<option${s===t.setStage?' selected':''}>${esc(s)}</option>`).join('')}</select></label><label>Next step in days (0 = none)<input data-f="days" type="number" min="0" value="${esc(t.days??0)}"></label><label>English version of<select data-f="enOf"><option value="">(none: this one is sent as is)</option>${[...S.templates.values()].filter(x=>x.id!==t.id&&x.productId===t.productId&&!x.enOf).map(x=>`<option value="${esc(x.id)}"${x.id===t.enOf?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label></div>
  <label>Subject<input data-f="subject" value="${esc(t.subject)}"></label><label>Body<textarea data-f="body" rows="20">${esc(t.body)}</textarea></label>
@@ -434,10 +434,12 @@ document.addEventListener('click',e=>{const g=$('#pvdlg');if(e.target.id==='pvcl
 // The signature that goes with a template: an English template gets the English one when set.
 function sigFor(p,t){return (t?.enOf&&p?.signatureEn)?p.signatureEn:(p?.signature||'')}
 function variant(t,ct){if(!t||ct?.lang!=='en')return t;return [...S.templates.values()].find(x=>x.enOf===t.id)||t}
+// French elision: "d'AXA", "d'Hermès", "de Société Générale".
+function deDe(n){n=String(n||'').trim();return (/^[aeiouyhàâäéèêëîïôöùûüÿæœ]/i.test(n)?"d'":'de ')+n}
 function fill(t,d,ct){
  const c=co(d),p=S.products.get(d.productId)||{};
- const r={'{Prénom}':ct?.first||(ct?.name||'').split(' ')[0]||'','{Nom}':ct?.name||'','{Entreprise}':c.name,'{Produit}':p.name||'','{Lien}':links(p.link),'{Expéditeur}':p.fromName||'[Votre nom]','{Source}':(ct?.emailSource||'').split(/[ :]/)[0]||'[source]'};
- return s=>String(s||'').replace(/\{(Prénom|Nom|Entreprise|Produit|Lien|Expéditeur|Source)\}/g,m=>r[m]);
+ const r={'{Prénom}':ct?.first||(ct?.name||'').split(' ')[0]||'','{Nom}':ct?.name||'','{Entreprise}':c.name,"{d'Entreprise}":deDe(c.name),'{Produit}':p.name||'','{Lien}':links(p.link),'{Expéditeur}':p.fromName||'[Votre nom]','{Source}':(ct?.emailSource||'').split(/[ :]/)[0]||'[source]'};
+ return s=>String(s||'').replace(/\{(Prénom|Nom|Entreprise|d'Entreprise|Produit|Lien|Expéditeur|Source)\}/g,m=>r[m]);
 }
 function drawer(){
  const d=S.deals.get(openId);const dr=$('#drawer');
