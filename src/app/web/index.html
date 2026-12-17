@@ -237,7 +237,7 @@ function renderTpl(){
  const pn=t=>prod==='all'&&S.products.size>1?' · '+(S.products.get(t.productId)?.name||''):'';
  return `<p class="sub">Placeholders: {Prénom} {Nom} {Entreprise} {Produit} {Lien} {Expéditeur} {Source}. The product\'s signature (under Products) is added after the body, so templates don\'t repeat it. "Mark as sent" moves the deal to the stage below and sets the next date.</p>
  ${picker('data-tab',ts.map(t=>({id:t.id,label:(t.name||'(no name)')+pn(t)})),tplSel,'<button id="newtpl">+ New template</button>')}
- ${ts.filter(t=>t.id===tplSel).map(t=>`<section class="box" data-t="${esc(t.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(t.name)}"></label><label>Product<select data-f="productId">${[...S.products.values()].map(p=>`<option value="${esc(p.id)}"${p.id===t.productId?' selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label>After sending, stage<select data-f="setStage">${STAGES.map(s=>`<option${s===t.setStage?' selected':''}>${esc(s)}</option>`).join('')}</select></label><label>Next step in days (0 = none)<input data-f="days" type="number" min="0" value="${esc(t.days??0)}"></label></div>
+ ${ts.filter(t=>t.id===tplSel).map(t=>`<section class="box" data-t="${esc(t.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(t.name)}"></label><label>Product<select data-f="productId">${[...S.products.values()].map(p=>`<option value="${esc(p.id)}"${p.id===t.productId?' selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label>After sending, stage<select data-f="setStage">${STAGES.map(s=>`<option${s===t.setStage?' selected':''}>${esc(s)}</option>`).join('')}</select></label><label>Next step in days (0 = none)<input data-f="days" type="number" min="0" value="${esc(t.days??0)}"></label><label>English version of<select data-f="enOf"><option value="">(none: this one is sent as is)</option>${[...S.templates.values()].filter(x=>x.id!==t.id&&x.productId===t.productId&&!x.enOf).map(x=>`<option value="${esc(x.id)}"${x.id===t.enOf?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label></div>
  <label>Subject<input data-f="subject" value="${esc(t.subject)}"></label><label>Body<textarea data-f="body" rows="20">${esc(t.body)}</textarea></label>
  <div class="row" style="margin-top:8px"><button class="go" data-save>Save</button><button data-del>Delete</button></div></section>`).join('')||'<p class="sub">No template yet: press + New template.</p>'}`;
 }
@@ -271,7 +271,7 @@ function renderProds(){
  if(prodSel!=='new'&&!ps.some(p=>p.id===prodSel))prodSel=ps[0]?.id||'new';
  return `${picker('data-ptab',ps.map(p=>({id:p.id,label:p.name||'(no name)'})),prodSel,`<button data-ptab="new" aria-pressed="${prodSel==='new'}">+ New product</button>`)}
  ${ps.filter(p=>p.id===prodSel).map(p=>`<section class="box" data-p="${esc(p.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(p.name)}"></label><label>Sender address<input data-f="fromEmail" type="email" value="${esc(p.fromEmail)}" placeholder="contact@…"></label><label>Sender name<input data-f="fromName" value="${esc(p.fromName)}"></label><label>Send to<select data-f="sendTo"><option value="all"${p.sendTo!=='verified'?' selected':''}>All addresses</option><option value="verified"${p.sendTo==='verified'?' selected':''}>Checked addresses only</option></select></label><label>Emails a day at most (0 = no limit)<input data-f="dailyLimit" type="number" min="0" value="${esc(p.dailyLimit??0)}"></label></div>
- ${fold('sending',`<span class="sub">Amazon SES settings: ${esc(p.sesRegion||'eu-west-3')} · ${esc(p.sesConfigSet||'no configuration set')} · profile ${esc(p.awsProfile||'default')}</span>`,`<div class="grid"><label>SES region<input data-f="sesRegion" value="${esc(p.sesRegion||'eu-west-3')}"></label><label>SES configuration set<input data-f="sesConfigSet" value="${esc(p.sesConfigSet)}"></label><label>AWS profile<input data-f="awsProfile" value="${esc(p.awsProfile||'default')}"></label></div>`,'')}<label>Presentation links, one per line, such as "English: https://…" (all of them go where {Lien} is)<textarea data-f="link" rows="3">${esc(p.link)}</textarea></label><label>Pitch<textarea data-f="pitch">${esc(p.pitch)}</textarea></label><label>Signature, added to every email (name, links, legal notice)<textarea data-f="signature" rows="6">${esc(p.signature)}</textarea></label><div class="row" style="margin-top:8px"><button class="go" data-save>Save</button><span class="sub">${[...S.deals.values()].filter(d=>d.productId===p.id).length} deals · ${[...(S.sends?.values()||[])].filter(x=>x.productId===p.id&&String(x.at).startsWith(status.today)).length} emails sent today</span></div></section>`).join('')}
+ ${fold('sending',`<span class="sub">Amazon SES settings: ${esc(p.sesRegion||'eu-west-3')} · ${esc(p.sesConfigSet||'no configuration set')} · profile ${esc(p.awsProfile||'default')}</span>`,`<div class="grid"><label>SES region<input data-f="sesRegion" value="${esc(p.sesRegion||'eu-west-3')}"></label><label>SES configuration set<input data-f="sesConfigSet" value="${esc(p.sesConfigSet)}"></label><label>AWS profile<input data-f="awsProfile" value="${esc(p.awsProfile||'default')}"></label></div>`,'')}<label>Presentation links, one per line, such as "English: https://…" (all of them go where {Lien} is)<textarea data-f="link" rows="3">${esc(p.link)}</textarea></label><label>Pitch<textarea data-f="pitch">${esc(p.pitch)}</textarea></label><label>Signature, added to every email (name, links, legal notice)<textarea data-f="signature" rows="6">${esc(p.signature)}</textarea></label><label>Signature for English emails (empty: the one above)<textarea data-f="signatureEn" rows="6">${esc(p.signatureEn)}</textarea></label><div class="row" style="margin-top:8px"><button class="go" data-save>Save</button><span class="sub">${[...S.deals.values()].filter(d=>d.productId===p.id).length} deals · ${[...(S.sends?.values()||[])].filter(x=>x.productId===p.id&&String(x.at).startsWith(status.today)).length} emails sent today</span></div></section>`).join('')}
 ${prodSel!=='new'?'':`<section class="box"><h3>Add a product</h3><div class="grid"><label>Name<input id="np-name"></label></div><label>Presentation links, one per line<textarea id="np-link" rows="2" placeholder="https://"></textarea></label><label>Pitch<textarea id="np-pitch"></textarea></label>
  <label style="margin-top:8px"><span>Also open a deal for every company already in the CRM</span><select id="np-all"><option value="no">No</option><option value="yes">Yes</option></select></label>
  <button class="go" id="np-add" style="margin-top:8px">Add product</button></section>`}`;
@@ -319,9 +319,9 @@ function campaignPlan(){
    else if((cf.checked||p.sendTo==='verified')&&!verified(ct))why='address not checked by Hunter or Apollo';
    else if(seen.has(to))why='same address twice';else if(sentToday(to))why='already emailed today';else if(inOpenCampaign(ct.id))why='already in another campaign';
    if(why){out.push({d,ct,why});continue}
-   seen.add(to);const f=fill(t,d,ct);const subject=f(t.subject),body=tidy(f(t.body))+(p.signature?'\n\n'+f(p.signature):'');
+   seen.add(to);const tt=variant(t,ct);const f=fill(tt,d,ct);const subject=f(tt.subject),body=tidy(f(tt.body))+(sigFor(p,tt)?'\n\n'+f(sigFor(p,tt)):'');
    if(/\[(Votre nom|source|Une phrase)/.test(body)||/\{(Prénom|Entreprise)\}/.test(body)){out.push({d,ct,why:'a [placeholder] is left in the email'});continue}
-   ok.push({d,ct,subject,body});
+   ok.push({d,ct,subject,body,en:tt!==t});
   }
  }
  return {ok,out};
@@ -353,7 +353,7 @@ function renderNewCampaign(){
  <label>Tag<select id="cf-tag">${opt('','Any tag',cf.tag)}${allTags().map(s=>opt(s,s,cf.tag)).join('')}</select></label>
  <label>Contacts<select id="cf-who">${opt('best','One per company (the best one)',cf.who)}${opt('all','Every contact with an email',cf.who)}</select></label></div>
  <label class="row" style="color:var(--ink);margin-top:8px"><input type="checkbox" id="cf-checked" style="width:22px;min-height:22px"${cf.checked?' checked':''}> Only addresses checked by Hunter or Apollo</label>
- <p><b>${plan.ok.length}</b> will get the email${plan.out.length?`, <b>${plan.out.length}</b> left out`:''}.</p>
+ <p><b>${plan.ok.length}</b> will get the email${plan.out.length?`, <b>${plan.out.length}</b> left out`:''}.${plan.ok.some(o=>o.en)?` ${plan.ok.filter(o=>o.en).length} of them write in English and get the English version.`:''}</p>
  ${plan.out.length?fold('cfout',`<span class="sub">Left out, and why (${plan.out.length})</span>`,`<ul class="sub">${plan.out.slice(0,200).map(o=>`<li>${esc(co(o.d).name)}${o.ct?' · '+esc(o.ct.name||o.ct.email||''):''}: ${esc(o.why)}</li>`).join('')}</ul>`,''):''}
  ${plan.ok.length?fold('cfwho',`<span class="sub">Recipients (${plan.ok.length})</span>`,`<ul class="sub">${plan.ok.map(o=>`<li>${esc(co(o.d).name)} · ${esc(o.ct.name)} &lt;${esc(o.ct.email)}&gt;</li>`).join('')}</ul>`,''):''}
  ${first?`<div class="row" style="margin-top:8px"><button id="cf-prev">Preview the email to ${esc(first.ct.name||first.ct.email)}</button></div>`:''}
@@ -430,6 +430,10 @@ function showPreview(from,to,subject,body){const g=$('#pvdlg');const link=t=>esc
  g.innerHTML=`<div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0;color:#111">Preview</h3><button id="pvclose">Close</button></div><p class="pvh">From: ${esc(from)}<br>To: ${esc(to)}<br>Subject: <b style="color:#111">${esc(subject)}</b></p><hr><div class="pvb">${link(body)}</div>`;
  g.showModal()}
 document.addEventListener('click',e=>{const g=$('#pvdlg');if(e.target.id==='pvclose'||e.target===g)g.close()});
+// A contact marked English gets the template's English version, when there is one.
+// The signature that goes with a template: an English template gets the English one when set.
+function sigFor(p,t){return (t?.enOf&&p?.signatureEn)?p.signatureEn:(p?.signature||'')}
+function variant(t,ct){if(!t||ct?.lang!=='en')return t;return [...S.templates.values()].find(x=>x.enOf===t.id)||t}
 function fill(t,d,ct){
  const c=co(d),p=S.products.get(d.productId)||{};
  const r={'{Prénom}':ct?.first||(ct?.name||'').split(' ')[0]||'','{Nom}':ct?.name||'','{Entreprise}':c.name,'{Produit}':p.name||'','{Lien}':links(p.link),'{Expéditeur}':p.fromName||'[Votre nom]','{Source}':(ct?.emailSource||'').split(/[ :]/)[0]||'[source]'};
@@ -443,8 +447,8 @@ function drawer(){
  const c=co(d),cts=contactsOf(d.companyId);
  const acts=[...S.activities.values()].filter(a=>a.dealId===d.id).sort((a,b)=>a.at<b.at?1:-1);
  const ts=[...S.templates.values()].filter(t=>t.productId===d.productId).sort((a,b)=>(a.order||0)-(b.order||0));
- if(!compose.t||!S.templates.has(compose.t))compose.t=ts[0]?.id;
  if(!compose.c||!cts.some(x=>x.id===compose.c))compose.c=(d.draft?.contactId&&cts.some(x=>x.id===d.draft.contactId)?d.draft.contactId:(cts.find(x=>x.email&&!x.optOut)||cts[0])?.id);
+ if(!compose.t||!S.templates.has(compose.t))compose.t=variant(ts.find(x=>!x.enOf)||ts[0],S.contacts.get(compose.c))?.id;
  const t=S.templates.get(compose.t),ct=S.contacts.get(compose.c);
  const dft=d.draft?.body&&!compose.noDraft&&(!d.draft.contactId||d.draft.contactId===compose.c)?d.draft:null;
  const f=t?fill(t,d,ct):s=>s;
@@ -459,6 +463,7 @@ function drawer(){
  <label>Notes on this deal<textarea data-d="notes">${esc(d.notes)}</textarea></label>`)}
  ${fold('contacts',`<h3>Contacts at ${esc(c.name)} <span class="sub">${cts.length}</span></h3>`,`
  ${cts.map(x=>`<div class="ct" data-ct="${esc(x.id)}"><div class="cline"><span class="cmain"><b>${esc(x.name||'(no name)')}</b>${x.role?` <span class="sub">· ${esc(x.role)}</span>`:''}<br>${x.email?`<span class="cmail">${esc(x.email)}</span> ${x.bounced?'<span class="badge bad">bounced</span>':verified(x)?'<span class="badge ok" title="Checked by Hunter or Apollo">✓ checked</span>':'<span class="badge" title="Not checked by Hunter or Apollo">not checked</span>'}`:'<span class="sub">no email yet</span>'}${x.optOut?' <span class="badge bad">do not contact</span>':''}</span><button class="icon" data-ctopen aria-expanded="${openCt.has(x.id)}" aria-label="${openCt.has(x.id)?'Hide':'Show and edit'} the details of ${esc(x.name||'this contact')}" title="Details">${openCt.has(x.id)?'▴':'✎'}</button></div>${openCt.has(x.id)?`<div class="cdet"><div class="grid"><label>Name<input data-k="name" value="${esc(x.name)}"></label><label>Role<input data-k="role" value="${esc(x.role)}"></label><label>Email<input data-k="email" type="email" value="${esc(x.email)}"></label><label>Where the email came from<input data-k="emailSource" value="${esc(x.emailSource)}"></label></div>
+ <label>Writes in<select data-k="lang"><option value="">French</option><option value="en"${x.lang==='en'?' selected':''}>English</option></select></label>
  <label>Source / notes<input data-k="source" value="${esc(x.source)}"></label>
  <div class="row"><label class="row" style="color:var(--ink)"><input type="checkbox" data-k="optOut" style="width:22px;min-height:22px"${x.optOut?' checked':''}> Asked not to be contacted</label>${/^https:\/\//.test(x.sourceUrl||'')?`<a href="${esc(x.sourceUrl)}" target="_blank" rel="noopener">Public source</a>`:''}<button data-delct>Remove</button></div></div>`:''}</div>`).join('')||'<p class="sub">No contact yet. Role to reach: '+esc(c.role||'RSSI / CISO')+'</p>'}
  <button id="addct">Add a contact</button>`)}
@@ -466,7 +471,7 @@ function drawer(){
  ${ts.length?`<div class="grid"><label>Template<select id="ctpl">${ts.map(x=>`<option value="${esc(x.id)}"${x.id===compose.t?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label><label>To<select id="cct">${cts.map(x=>`<option value="${esc(x.id)}"${x.id===compose.c?' selected':''}>${esc(x.name||'(no name)')}${x.email?'':' (no email)'}${x.bounced?' (bounced)':''}${x.email&&!verified(x)?' (not checked)':''}</option>`).join('')||'<option value="">No contact</option>'}</select></label></div>
  ${ct?.optOut?'<p class="note">This person asked not to be contacted. Do not send.</p>':''}${ct&&!verified(ct)&&S.products.get(d.productId)?.sendTo==='verified'?'<p class="note">This address was not checked (verified) by Hunter or Apollo, and this product sends to checked addresses only.</p>':''}${ct?.bounced?'<p class="note">An email to this address bounced ('+esc(ct.bounced)+'). Fix the address before sending.</p>':''}
  <label>To address<input id="mto" readonly value="${esc(ct?.email||'')}"></label>
- ${dft?`<p class="note">Saved draft${dft.note?': '+esc(dft.note):''}. <button data-nodraft>Use the template instead</button></p>`:''}<label>Subject<input id="msub" value="${esc(dft?dft.subject:f(t?.subject))}"></label><label>Body<textarea id="mbody" rows="14">${esc(dft?dft.body:tidy(f(t?.body))+(S.products.get(d.productId)?.signature?'\n\n'+f(S.products.get(d.productId).signature):''))}</textarea></label>
+ ${dft?`<p class="note">Saved draft${dft.note?': '+esc(dft.note):''}. <button data-nodraft>Use the template instead</button></p>`:''}<label>Subject<input id="msub" value="${esc(dft?dft.subject:f(t?.subject))}"></label><label>Body<textarea id="mbody" rows="14">${esc(dft?dft.body:tidy(f(t?.body))+(sigFor(S.products.get(d.productId),t)?'\n\n'+f(sigFor(S.products.get(d.productId),t)):''))}</textarea></label>
  <div class="row" style="margin-top:8px"><button id="prev">Preview</button><button id="cpsub">Copy subject</button><button id="cpbody">Copy body</button><button id="sent"${ct?.optOut?' disabled':''}>Mark as sent</button><button class="go" id="ses"${ct?.optOut||!status.sending?' disabled':''}>Send with Amazon SES</button></div>
  <div class="row" style="margin-top:8px"><label style="flex:1 1 220px">Your test address (also under Settings)<input id="testmail" type="email" placeholder="you@…" value="${esc(testAddr(S.products.get(d.productId)))}"></label></div>
  <div class="row" style="margin-top:8px"><button id="tme">Send a test to me</button><button id="tbounce">Test a bounce</button></div>
@@ -497,7 +502,7 @@ $('#drawer').addEventListener('change',e=>{
  else if(el.dataset.c)upd('companies',d.companyId,{[el.dataset.c]:el.value});
  else if(el.dataset.k){const id=el.closest('[data-ct]').dataset.ct;upd('contacts',id,{[el.dataset.k]:el.type==='checkbox'?el.checked:el.value.trim()});if(el.dataset.k==='optOut'&&el.checked)log(d.id,'Opt-out',(S.contacts.get(id)?.name||'')+' asked not to be contacted')}
  else if(el.id==='ctpl'){compose.t=el.value;compose.noDraft=true;drawer()}
- else if(el.id==='cct'){compose.c=el.value;drawer()}
+ else if(el.id==='cct'){compose.c=el.value;const cur=S.templates.get(compose.t);const base=cur?.enOf?S.templates.get(cur.enOf)||cur:cur;compose.t=variant(base,S.contacts.get(compose.c))?.id;drawer()}
  else if(el.id==='testmail'){const v=el.value.trim();if(v&&!el.checkValidity())return toast('That is not an email address');db.collection('prefs').doc('global').set({...prefs(),testEmail:v}).then(refresh);toast(v?'Test address saved':'Test address cleared')}
 });
 $('#drawer').addEventListener('keydown',async e=>{
