@@ -142,7 +142,7 @@ fun sendOne(s: Store, settings: Settings, req: Request): Response {
     }
     let day = today().iso()
     let sends = s.list("sends").ok() ?? []
-    let limit = number(product, "dailyLimit", 20)
+    let limit = number(product, "dailyLimit", 0)
     let sentToday = sends.filter { text(it, "productId") == productId and text(it, "at").startsWith(day) }
     // 0 (or less) means no limit of our own; Amazon SES still applies the
     // account's sending quota.

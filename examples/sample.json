@@ -10,7 +10,7 @@
       "sesRegion": "eu-west-3",
       "sesConfigSet": "",
       "awsProfile": "default",
-      "dailyLimit": 20,
+      "dailyLimit": 0,
       "signature": "{Expéditeur}\nAcme Scanner · acme.example\n\nYou got this email because of your role at {Entreprise} (address from {Source}). Reply STOP and I won't write again."
     }
   ],

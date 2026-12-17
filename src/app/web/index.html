@@ -56,8 +56,18 @@ tbody tr{cursor:pointer}tbody tr:hover{background:light-dark(#eef5fc,#143a60)}
 .col h3{margin:0 0 8px;font-size:15px;display:flex;justify-content:space-between}
 .cardd{display:block;width:100%;text-align:start;background:var(--card);margin-bottom:8px;padding:10px;min-height:0}
 .cardd b{display:block}
-#drawer{position:fixed;inset:0 0 0 auto;width:min(620px,100%);background:var(--bg);border-left:1px solid var(--line);overflow-y:auto;padding:20px;transform:translateX(100%);transition:transform .2s;z-index:5;box-shadow:-10px 0 30px #0004}
+#drawer{position:fixed;inset:0 0 0 auto;width:min(var(--dw,620px),100%);background:var(--bg);border-left:1px solid var(--line);overflow-y:auto;padding:20px;transform:translateX(100%);transition:transform .2s;z-index:5;box-shadow:-10px 0 30px #0004}
 #drawer.on{transform:none}
+button:disabled{opacity:.45;cursor:not-allowed}
+.tag{display:inline-flex;align-items:center;gap:2px;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:500;background:light-dark(#efe6fb,#3d2a5c);white-space:nowrap}
+.tag button{border:0;background:none;padding:0 2px;min-height:0;font-size:14px;line-height:1;color:inherit;cursor:pointer}
+.tags{flex-wrap:wrap;gap:6px;margin:6px 0}
+/* Split view: on a wide screen the open deal sits beside the list, and the
+   handle between them moves to give either side more room. */
+#split{display:none;position:fixed;top:0;bottom:0;right:calc(var(--dw,620px) - 5px);width:10px;cursor:col-resize;z-index:6;touch-action:none}
+#split::after{content:"";position:absolute;inset:0 4px;background:var(--line)}
+#split:hover::after,#split.drag::after,#split:focus-visible::after{background:var(--sky)}
+@media(min-width:900px){body.split main,body.split header{max-width:none;margin-right:var(--dw,620px)}body.split #drawer{box-shadow:none;transition:none}body.split #split{display:block}body.split.dragging{user-select:none;cursor:col-resize}}
 @media(prefers-reduced-motion:reduce){#drawer{transition:none}}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px}
 label{display:block;font-size:13px;color:var(--mut)}
@@ -95,6 +105,7 @@ dialog::backdrop{background:#0008}
 </header>
 <div class="funnel" id="funnel"></div>
 <main id="main"><p class="sub" id="status">Loading your data…</p></main>
+<div id="split" role="separator" aria-orientation="vertical" aria-label="Resize the deal panel" tabindex="0" title="Drag to resize, double-click to reset"></div>
 <aside id="drawer" aria-label="Deal"></aside>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status"></div>
@@ -106,7 +117,7 @@ const STAGES=['To research','Contact found','Email sent','Follow-up sent','Repli
 const PRI=['High','Medium','Low'];
 const COLS=['products','companies','contacts','deals','activities','templates'];
 const S={};COLS.forEach(c=>S[c]=new Map());
-let db=null,prod='all',view='list',q='',fStage='open',fPri='',openId=null,loaded=new Set(),compose={};
+let db=null,prod='all',view='list',q='',fStage='open',fPri='',fTag='',openId=null,loaded=new Set(),compose={};
 const pad=n=>String(n).padStart(2,'0');
 const day=(n=0)=>{const d=new Date();d.setDate(d.getDate()+n);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
 const slug=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'x';
@@ -117,6 +128,8 @@ const upd=(c,id,data)=>db.collection(c).doc(id).update(data).catch(fail);
 const deals=()=>[...S.deals.values()].filter(d=>prod==='all'||d.productId===prod);
 const co=d=>S.companies.get(d.companyId)||{name:'(company removed)'};
 const contactsOf=cid=>[...S.contacts.values()].filter(c=>c.companyId===cid);
+const tagsOf=c=>Array.isArray(c?.tags)?c.tags:[];
+const allTags=()=>[...new Set([...S.companies.values()].flatMap(tagsOf))].sort((a,b)=>a.localeCompare(b));
 const isOpen=d=>!['Won','Lost','Do not contact'].includes(d.stage);
 
 function renderProd(){
@@ -135,20 +148,22 @@ function renderList(){
  let ds=deals();
  if(fStage==='open')ds=ds.filter(isOpen);else if(fStage==='due')ds=ds.filter(d=>isOpen(d)&&d.nextDate&&d.nextDate<=day());else if(fStage)ds=ds.filter(d=>d.stage===fStage);
  if(fPri)ds=ds.filter(d=>co(d).priority===fPri);
- if(q){const k=q.toLowerCase();ds=ds.filter(d=>[co(d).name,co(d).sector,d.nextStep,...contactsOf(d.companyId).map(c=>c.name+' '+c.email)].join(' ').toLowerCase().includes(k))}
+ if(fTag)ds=ds.filter(d=>tagsOf(co(d)).includes(fTag));
+ if(q){const k=q.toLowerCase();ds=ds.filter(d=>[co(d).name,co(d).sector,...tagsOf(co(d)),d.nextStep,...contactsOf(d.companyId).map(c=>c.name+' '+c.email)].join(' ').toLowerCase().includes(k))}
  ds.sort((a,b)=>sortKey(a)<sortKey(b)?-1:1);
  const t=day();
  return `<div class="tools"><input id="q" type="search" placeholder="Search company, contact, sector" value="${esc(q)}" aria-label="Search">
  <select id="fs" aria-label="Stage"><option value="open">All open deals</option><option value="due">Due today or late</option><option value="">All deals</option>${STAGES.map(s=>`<option>${esc(s)}</option>`).join('')}</select>
- <select id="fp" aria-label="Priority"><option value="">Any priority</option>${PRI.map(p=>`<option>${p}</option>`).join('')}</select></div>
+ <select id="fp" aria-label="Priority"><option value="">Any priority</option>${PRI.map(p=>`<option>${p}</option>`).join('')}</select>
+ <select id="ft" aria-label="Tag"><option value="">Any tag</option>${allTags().map(t=>`<option${t===fTag?' selected':''}>${esc(t)}</option>`).join('')}</select></div>
  <p class="sub">${ds.length} deal${ds.length===1?'':'s'}, sorted by next step date</p>
  <table class="stack"><thead><tr><th>Company</th><th>Priority</th><th>Stage</th><th>Contact</th><th>Next step</th><th>Date</th></tr></thead><tbody>
- ${ds.map(d=>{const c=co(d);const ct=contactsOf(d.companyId)[0];return `<tr data-id="${esc(d.id)}"><td><b>${esc(c.name)}</b><br><span class="sub">${esc(c.sector)}${prod==='all'?' · '+esc(S.products.get(d.productId)?.name):''}</span></td><td><span class="pill pri-${esc(c.priority)}">${esc(c.priority)}</span></td><td><span class="pill">${esc(d.stage)}</span></td><td>${ct?esc(ct.name)+(ct.email?'':'<br><span class="sub">no email yet</span>'):'<span class="sub">none yet</span>'}</td><td>${esc(d.nextStep)}</td><td class="${d.nextDate&&d.nextDate<t&&isOpen(d)?'late':''}">${esc(d.nextDate)}</td></tr>`}).join('')}
+ ${ds.map(d=>{const c=co(d);const ct=contactsOf(d.companyId)[0];return `<tr data-id="${esc(d.id)}"><td><b>${esc(c.name)}</b>${tagsOf(c).map(t=>` <span class="tag">${esc(t)}</span>`).join('')}<br><span class="sub">${esc(c.sector)}${prod==='all'?' · '+esc(S.products.get(d.productId)?.name):''}</span></td><td><span class="pill pri-${esc(c.priority)}">${esc(c.priority)}</span></td><td><span class="pill">${esc(d.stage)}</span></td><td>${ct?esc(ct.name)+(ct.email?'':'<br><span class="sub">no email yet</span>'):'<span class="sub">none yet</span>'}</td><td>${esc(d.nextStep)}</td><td class="${d.nextDate&&d.nextDate<t&&isOpen(d)?'late':''}">${esc(d.nextDate)}</td></tr>`}).join('')}
  </tbody></table>`;
 }
 function renderBoard(){
  const ds=deals();
- return `<div class="board">${STAGES.map(s=>{const l=ds.filter(d=>d.stage===s).sort((a,b)=>sortKey(a)<sortKey(b)?-1:1);return `<div class="col"><h3><span>${esc(s)}</span><span>${l.length}</span></h3>${l.map(d=>`<button class="cardd" data-id="${esc(d.id)}"><b>${esc(co(d).name)}</b><span class="sub">${esc(co(d).priority)}${d.nextDate?' · '+esc(d.nextDate):''}</span></button>`).join('')}</div>`}).join('')}</div>`;
+ return `<div class="board">${STAGES.map(s=>{const l=ds.filter(d=>d.stage===s).sort((a,b)=>sortKey(a)<sortKey(b)?-1:1);return `<div class="col"><h3><span>${esc(s)}</span><span>${l.length}</span></h3>${l.map(d=>`<button class="cardd" data-id="${esc(d.id)}"><b>${esc(co(d).name)}</b><span class="sub">${esc(co(d).priority)}${tagsOf(co(d)).map(t=>' · '+esc(t)).join('')}${d.nextDate?' · '+esc(d.nextDate):''}</span></button>`).join('')}</div>`}).join('')}</div>`;
 }
 // Templates and products show as tabs while they are few, and as a list
 // (a select) when there are many, or as the person chose with the link
@@ -177,7 +192,7 @@ function renderProds(){
  const ps=[...S.products.values()];
  if(prodSel!=='new'&&!ps.some(p=>p.id===prodSel))prodSel=ps[0]?.id||'new';
  return `${picker('data-ptab',ps.map(p=>({id:p.id,label:p.name||'(no name)'})),prodSel,`<button data-ptab="new" aria-pressed="${prodSel==='new'}">+ New product</button>`)}
- ${ps.filter(p=>p.id===prodSel).map(p=>`<section class="box" data-p="${esc(p.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(p.name)}"></label><label>Sender address<input data-f="fromEmail" type="email" value="${esc(p.fromEmail)}" placeholder="contact@…"></label><label>Sender name<input data-f="fromName" value="${esc(p.fromName)}"></label><label>SES region<input data-f="sesRegion" value="${esc(p.sesRegion||'eu-west-3')}"></label><label>SES configuration set<input data-f="sesConfigSet" value="${esc(p.sesConfigSet)}"></label><label>AWS profile<input data-f="awsProfile" value="${esc(p.awsProfile||'default')}"></label><label>Test address (your own)<input data-f="testEmail" type="email" value="${esc(p.testEmail)}" placeholder="you@…"></label><label>Send to<select data-f="sendTo"><option value="all"${p.sendTo!=='verified'?' selected':''}>All addresses</option><option value="verified"${p.sendTo==='verified'?' selected':''}>Checked addresses only</option></select></label><label>Emails a day at most (0 = no limit)<input data-f="dailyLimit" type="number" min="0" value="${esc(p.dailyLimit??20)}"></label></div><label>Presentation links, one per line, such as "English: https://…" (all of them go where {Lien} is)<textarea data-f="link" rows="3">${esc(p.link)}</textarea></label><label>Pitch<textarea data-f="pitch">${esc(p.pitch)}</textarea></label><label>Signature, added to every email (name, links, legal notice)<textarea data-f="signature" rows="6">${esc(p.signature)}</textarea></label><div class="row" style="margin-top:8px"><button class="go" data-save>Save</button><span class="sub">${[...S.deals.values()].filter(d=>d.productId===p.id).length} deals · ${[...(S.sends?.values()||[])].filter(x=>x.productId===p.id&&String(x.at).startsWith(status.today)).length} emails sent today</span></div></section>`).join('')}
+ ${ps.filter(p=>p.id===prodSel).map(p=>`<section class="box" data-p="${esc(p.id)}"><div class="grid"><label>Name<input data-f="name" value="${esc(p.name)}"></label><label>Sender address<input data-f="fromEmail" type="email" value="${esc(p.fromEmail)}" placeholder="contact@…"></label><label>Sender name<input data-f="fromName" value="${esc(p.fromName)}"></label><label>SES region<input data-f="sesRegion" value="${esc(p.sesRegion||'eu-west-3')}"></label><label>SES configuration set<input data-f="sesConfigSet" value="${esc(p.sesConfigSet)}"></label><label>AWS profile<input data-f="awsProfile" value="${esc(p.awsProfile||'default')}"></label><label>Test address (your own)<input data-f="testEmail" type="email" value="${esc(p.testEmail)}" placeholder="you@…"></label><label>Send to<select data-f="sendTo"><option value="all"${p.sendTo!=='verified'?' selected':''}>All addresses</option><option value="verified"${p.sendTo==='verified'?' selected':''}>Checked addresses only</option></select></label><label>Emails a day at most (0 = no limit)<input data-f="dailyLimit" type="number" min="0" value="${esc(p.dailyLimit??0)}"></label></div><label>Presentation links, one per line, such as "English: https://…" (all of them go where {Lien} is)<textarea data-f="link" rows="3">${esc(p.link)}</textarea></label><label>Pitch<textarea data-f="pitch">${esc(p.pitch)}</textarea></label><label>Signature, added to every email (name, links, legal notice)<textarea data-f="signature" rows="6">${esc(p.signature)}</textarea></label><div class="row" style="margin-top:8px"><button class="go" data-save>Save</button><span class="sub">${[...S.deals.values()].filter(d=>d.productId===p.id).length} deals · ${[...(S.sends?.values()||[])].filter(x=>x.productId===p.id&&String(x.at).startsWith(status.today)).length} emails sent today</span></div></section>`).join('')}
 ${prodSel!=='new'?'':`<section class="box"><h3>Add a product</h3><div class="grid"><label>Name<input id="np-name"></label></div><label>Presentation links, one per line<textarea id="np-link" rows="2" placeholder="https://"></textarea></label><label>Pitch<textarea id="np-pitch"></textarea></label>
  <label style="margin-top:8px"><span>Also open a deal for every company already in the CRM</span><select id="np-all"><option value="no">No</option><option value="yes">Yes</option></select></label>
  <button class="go" id="np-add" style="margin-top:8px">Add product</button></section>`}`;
@@ -190,7 +205,7 @@ function render(){
  if(a&&m.contains(a)&&a.matches('textarea,input:not([type=search])'))return;
  const keep=a&&a.id==='q'?[a.selectionStart]:null;
  m.innerHTML=view==='list'?renderList():view==='board'?renderBoard():view==='tpl'?renderTpl():renderProds();
- if(view==='list'){$('#fs').value=fStage;$('#fp').value=fPri;if(keep){$('#q').focus();$('#q').setSelectionRange(keep[0],keep[0])}}
+ if(view==='list'){$('#fs').value=fStage;$('#fp').value=fPri;$('#ft').value=fTag;if(keep){$('#q').focus();$('#q').setSelectionRange(keep[0],keep[0])}}
 }
 
 // ---------- deal drawer ----------
@@ -205,6 +220,7 @@ function fill(t,d,ct){
 }
 function drawer(){
  const d=S.deals.get(openId);const dr=$('#drawer');
+ document.body.classList.toggle('split',!!d);
  if(!d){dr.classList.remove('on');return}
  const c=co(d),cts=contactsOf(d.companyId);
  const acts=[...S.activities.values()].filter(a=>a.dealId===d.id).sort((a,b)=>a.at<b.at?1:-1);
@@ -221,6 +237,7 @@ function drawer(){
  <label>Priority<select data-c="priority">${PRI.map(s=>`<option${s===c.priority?' selected':''}>${s}</option>`).join('')}</select></label>
  <label>Next step<input data-d="nextStep" value="${esc(d.nextStep)}"></label><label>Next step date<input type="date" data-d="nextDate" value="${esc(d.nextDate)}"></label></div>
  <p class="sub">Last contact: ${esc(d.lastContact||'never')}</p>
+ <div class="row tags" aria-label="Tags">${tagsOf(c).map(t=>`<span class="tag">${esc(t)} <button data-untag="${esc(t)}" aria-label="Remove tag ${esc(t)}">×</button></span>`).join('')}<input id="addtag" list="taglist" placeholder="Add a tag, new or existing (Enter)" style="flex:1 1 200px;width:auto"><datalist id="taglist">${allTags().filter(t=>!tagsOf(c).includes(t)).map(t=>`<option value="${esc(t)}">`).join('')}</datalist></div>
  <label>Why they could buy<textarea data-c="why">${esc(c.why)}</textarea></label>
  <label>Notes on this deal<textarea data-d="notes">${esc(d.notes)}</textarea></label>
  <section class="box"><h3>Contacts at ${esc(c.name)}</h3>
@@ -235,6 +252,7 @@ function drawer(){
  ${dft?`<p class="note">Saved draft${dft.note?': '+esc(dft.note):''}. <button data-nodraft>Use the template instead</button></p>`:''}<label>Subject<input id="msub" value="${esc(dft?dft.subject:f(t?.subject))}"></label><label>Body<textarea id="mbody" rows="14">${esc(dft?dft.body:f(t?.body)+(S.products.get(d.productId)?.signature?'\n\n'+f(S.products.get(d.productId).signature):''))}</textarea></label>
  <div class="row" style="margin-top:8px"><button id="prev">Preview</button><button id="cpsub">Copy subject</button><button id="cpbody">Copy body</button><button id="sent"${ct?.optOut?' disabled':''}>Mark as sent</button><button class="go" id="ses"${ct?.optOut||!status.sending?' disabled':''}>Send with Amazon SES</button></div>
  <div id="mprev"></div>
+ <div class="row" style="margin-top:8px"><label style="flex:1 1 220px">Your test address (kept on ${esc(S.products.get(d.productId)?.name||'the product')})<input id="testmail" type="email" placeholder="you@…" value="${esc(S.products.get(d.productId)?.testEmail)}"></label></div>
  <div class="row" style="margin-top:8px"><button id="tme"${!status.sending?' disabled':''}>Send a test to me</button><button id="tbounce"${!status.sending?' disabled':''}>Test a bounce</button></div>
  <p class="sub">A test goes to the test address under Products with [TEST] in the subject; it is not logged and does not move the deal. "Test a bounce" sends to Amazon's address that always bounces (bounce@simulator.amazonses.com, it does not hurt your reputation): the bounce notice should then arrive in the sender's mailbox.</p>
  <p class="sub">${status.sending?'Send with Amazon SES sends it now, from '+esc(S.products.get(d.productId)?.fromEmail||'(no sender set under Products)')+', logs it and moves the deal to "'+esc(t?.setStage)+'".':'Sending is off: start dovy-crm with --allow-sending to send from here.'} Or copy it into your mailbox, send it, and press Mark as sent.</p>`:'<p class="sub">No template for this product yet: add one under Email templates.</p>'}
@@ -244,6 +262,17 @@ function drawer(){
  <button id="deldeal">Delete this deal</button>`;
  dr.classList.add('on');
 }
+// Width of the deal panel, kept in this browser.
+const DW_MIN=360,setDw=w=>{w=Math.round(Math.max(DW_MIN,Math.min(w,innerWidth-360)));document.documentElement.style.setProperty('--dw',w+'px');return w};
+let dw=setDw(+localStorage.getItem('dovy-crm-dw')||620);
+{const sp=$('#split');let on=false;
+ sp.addEventListener('pointerdown',e=>{on=true;sp.setPointerCapture(e.pointerId);sp.classList.add('drag');document.body.classList.add('dragging')});
+ sp.addEventListener('pointermove',e=>{if(on)dw=setDw(innerWidth-e.clientX)});
+ const end=()=>{if(!on)return;on=false;sp.classList.remove('drag');document.body.classList.remove('dragging');localStorage.setItem('dovy-crm-dw',dw)};
+ sp.addEventListener('pointerup',end);sp.addEventListener('pointercancel',end);
+ sp.addEventListener('dblclick',()=>{dw=setDw(620);localStorage.setItem('dovy-crm-dw',dw)});
+ sp.addEventListener('keydown',e=>{const k={ArrowLeft:40,ArrowRight:-40}[e.key];if(!k)return;e.preventDefault();dw=setDw(dw+k);localStorage.setItem('dovy-crm-dw',dw)});
+ addEventListener('resize',()=>{dw=setDw(dw)});}
 function openDeal(id){openId=id;compose={};drawer();$('#close')?.focus()}
 function log(dealId,type,text){const d=S.deals.get(dealId);return db.collection('activities').add({dealId,companyId:d?.companyId||'',type,text,at:day()+' '+new Date().toTimeString().slice(0,5)}).catch(fail)}
 
@@ -254,8 +283,16 @@ $('#drawer').addEventListener('change',e=>{
  else if(el.dataset.k){const id=el.closest('[data-ct]').dataset.ct;upd('contacts',id,{[el.dataset.k]:el.type==='checkbox'?el.checked:el.value.trim()});if(el.dataset.k==='optOut'&&el.checked)log(d.id,'Opt-out',(S.contacts.get(id)?.name||'')+' asked not to be contacted')}
  else if(el.id==='ctpl'){compose.t=el.value;compose.noDraft=true;drawer()}
  else if(el.id==='cct'){compose.c=el.value;drawer()}
+ else if(el.id==='testmail'){const v=el.value.trim();if(v&&!el.checkValidity())return toast('That is not an email address');upd('products',d.productId,{testEmail:v});toast(v?'Test address saved':'Test address cleared')}
+});
+$('#drawer').addEventListener('keydown',async e=>{
+ if(e.target.id!=='addtag'||e.key!=='Enter')return;e.preventDefault();
+ const d=S.deals.get(openId),t=e.target.value.trim().replace(/\s+/g,' ').slice(0,40);if(!d||!t)return;
+ const ts=tagsOf(co(d));e.target.value='';if(ts.some(x=>x.toLowerCase()===t.toLowerCase()))return;
+ const nt=[...ts,t];if(S.companies.get(d.companyId))S.companies.get(d.companyId).tags=nt;await upd('companies',d.companyId,{tags:nt});toast('Tag added: '+t);drawer();$('#addtag')?.focus();
 });
 $('#drawer').addEventListener('click',async e=>{
+ const ut=e.target.closest('[data-untag]');if(ut){const d=S.deals.get(openId);if(d)upd('companies',d.companyId,{tags:tagsOf(co(d)).filter(x=>x!==ut.dataset.untag)});return}
  const b=e.target.closest('button');if(!b)return;const d=S.deals.get(openId);
  if(b.id==='close'){openId=null;drawer();return}
  if(!d)return;
@@ -282,7 +319,7 @@ $('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
 $('#prod').addEventListener('change',e=>{prod=e.target.value;$('#main').innerHTML='';render()});
 $('#funnel').addEventListener('click',e=>{const b=e.target.closest('.frow');if(!b)return;view='list';fStage=b.dataset.st;$('#main').innerHTML='';render()});
 $('#main').addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;render()}});
-$('#main').addEventListener('change',e=>{const pk=e.target.dataset?.pick;if(pk==='data-tab'){tplSel=e.target.value;render();return}if(pk==='data-ptab'){prodSel=e.target.value;render();return}if(e.target.id==='fs'){fStage=e.target.value;render()}if(e.target.id==='fp'){fPri=e.target.value;render()}});
+$('#main').addEventListener('change',e=>{const pk=e.target.dataset?.pick;if(pk==='data-tab'){tplSel=e.target.value;render();return}if(pk==='data-ptab'){prodSel=e.target.value;render();return}if(e.target.id==='fs'){fStage=e.target.value;render()}if(e.target.id==='fp'){fPri=e.target.value;render()}if(e.target.id==='ft'){fTag=e.target.value;render()}});
 $('#main').addEventListener('click',async e=>{
  const r=e.target.closest('[data-id]');if(r){openDeal(r.dataset.id);return}
  const b=e.target.closest('button');if(!b)return;
