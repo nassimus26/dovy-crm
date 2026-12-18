@@ -294,7 +294,7 @@ function render(){
 let campSel=null,cpage=0;
 const cf={name:'',productId:'',templateId:'',stage:'Contact found',pri:'',tag:'',checked:false,who:'best',pace:4};
 const CST={draft:'Draft',running:'Sending',paused:'Paused',done:'Finished',cancelled:'Cancelled'};
-const TST={ready:'Ready',queued:'Queued',sending:'Sending…',sent:'Sent',skipped:'Skipped',failed:'Failed',uncertain:'Uncertain',cancelled:'Not sent'};
+const TST={ready:'Ready',queued:'Queued',sending:'Sending…',sent:'Sent',skipped:'Skipped',failed:'Failed',uncertain:'Uncertain',cancelled:'Not sent',bounced:'Bounced'};
 const ctargets=id=>[...(S.ctargets?.values()||[])].filter(t=>t.campaignId===id).sort((a,b)=>(a.order||0)-(b.order||0));
 function counts(ts){const c={};for(const t of ts)c[t.status]=(c[t.status]||0)+1;return c}
 function sentToday(to){const d=status.today;return [...(S.sends?.values()||[])].some(x=>x.to===to&&String(x.at).startsWith(d))}
@@ -326,7 +326,7 @@ function campaignPlan(){
  }
  return {ok,out};
 }
-function bar(c,total){const seg=(k,cls)=>c[k]?`<span class="${cls}" style="flex:${c[k]}" title="${esc(TST[k])}: ${c[k]}"></span>`:'';return total?`<div class="pbar">${seg('sent','s-sent')}${seg('failed','s-bad')}${seg('uncertain','s-warn')}${seg('skipped','s-skip')}${seg('cancelled','s-skip')}${seg('sending','s-run')}${seg('queued','s-q')}${seg('ready','s-q')}</div>`:''}
+function bar(c,total){const seg=(k,cls)=>c[k]?`<span class="${cls}" style="flex:${c[k]}" title="${esc(TST[k])}: ${c[k]}"></span>`:'';return total?`<div class="pbar">${seg('sent','s-sent')}${seg('bounced','s-bad')}${seg('failed','s-bad')}${seg('uncertain','s-warn')}${seg('skipped','s-skip')}${seg('cancelled','s-skip')}${seg('sending','s-run')}${seg('queued','s-q')}${seg('ready','s-q')}</div>`:''}
 function renderCampaigns(){
  const cs=[...(S.campaigns?.values()||[])].filter(c=>prod==='all'||c.productId===prod).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
  if(campSel&&campSel!=='new'&&!S.campaigns?.has(campSel))campSel=null;
@@ -370,7 +370,7 @@ function renderCampaign(c){
  const btn=(id,label,on,cls='')=>on?`<button id="${id}" class="${cls}" data-cid="${esc(c.id)}">${label}</button>`:'';
  return `<p><button id="campback" class="icon">‹ Campaigns</button></p><section class="box"><div class="listhead"><div><h3 style="margin:0">${esc(c.name)} <span class="pill cst-${esc(c.status)}">${esc(CST[c.status]||c.status)}</span></h3>
  <p class="sub" style="margin:4px 0 0">${esc(S.products.get(c.productId)?.name)} · ${esc(S.templates.get(c.templateId)?.name||'')} · one email every ${esc(c.pace||4)} s${c.createdAt?' · created '+esc(when(c.createdAt)):''}${c.startedAt?' · <b>sent '+esc(when(c.startedAt))+'</b>':''}${c.finishedAt?' · ended '+esc(when(c.finishedAt)):''}</p></div>
- <div class="row">${btn('cstart',`Start: send ${k.ready||0} emails`,c.status==='draft'&&k.ready,'go')}${btn('cpause','Pause',c.status==='running')}${btn('cresume','Resume',c.status==='paused')}${btn('cretry',`Retry the ${k.failed} failed`,k.failed&&c.status!=='cancelled')}${btn('ccancel','Cancel',['draft','running','paused'].includes(c.status)&&c.status!=='draft')}${btn('cdelete','Delete the draft',c.status==='draft')}</div></div>
+ <div class="row">${btn('cstart',`Start: send ${k.ready||0} emails`,c.status==='draft'&&k.ready,'go')}${btn('cpause','Pause',c.status==='running')}${btn('cresume','Resume',c.status==='paused')}${btn('cbounce',k.bounced?`Check bounces again (${k.bounced} so far)`:'Check bounces',(k.sent||k.bounced)&&c.status!=='draft')}${btn('cretry',`Retry the ${k.failed} failed`,k.failed&&c.status!=='cancelled')}${btn('ccancel','Cancel',['draft','running','paused'].includes(c.status)&&c.status!=='draft')}${btn('cdelete','Delete the draft',c.status==='draft')}</div></div>
  ${c.note?`<p class="note">${esc(c.note)}</p>`:''}
  ${bar(k,n)}<p class="counters">${['sent','queued','sending','ready','failed','uncertain','skipped','cancelled'].filter(x=>k[x]).map(x=>`<span><b>${k[x]}</b> ${esc(TST[x].toLowerCase())}</span>`).join('')}<span class="sub">of ${n}${eta}</span></p>
  ${k.uncertain?'<p class="note">"Uncertain" means the CRM stopped or lost Amazon while sending it: the email may have gone. It is never sent again by itself; check the Sent box of the sender before writing again.</p>':''}
@@ -410,6 +410,7 @@ $('#main').addEventListener('click',async e=>{
  if(b.id==='cpause')return campAction(id,'pause');
  if(b.id==='cresume')return campAction(id,'resume');
  if(b.id==='cretry')return campAction(id,'retry');
+ if(b.id==='cbounce'){b.disabled=true;b.textContent='Asking Amazon…';try{const r=await call('POST','/api/campaigns/'+encodeURIComponent(id)+'/bounces',{});toast(r.bounced?`${r.bounced} of ${r.checked} addresses bounced: marked, no follow-up will go to them`:`No bounce among the ${r.checked} sent addresses`);await refresh()}catch(err){toast(err.message);b.disabled=false}return}
  if(b.id==='ccancel'){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Press again: the rest is not sent';return}return campAction(id,'cancel')}
  if(b.id==='cdelete'){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Press again to delete';return}campSel=null;return campAction(id,'delete')}
 });

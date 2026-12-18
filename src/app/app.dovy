@@ -81,7 +81,7 @@ fun remove(s: Store, req: Request): Response {
     }
 }
 
-fun activity(s: Store, dealId: String, companyId: String, kind: String, what: String) {
+internal fun activity(s: Store, dealId: String, companyId: String, kind: String, what: String) {
     let at = Instant.now().atZone("Europe/Paris").dateTime
     let hhmm = at.time.iso().split(":").take(2).join(":")
     let id = "a-${now()}"

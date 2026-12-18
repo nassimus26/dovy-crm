@@ -422,6 +422,48 @@ internal fun actOnCampaign(s: Store, settings: Settings, req: Request): Response
             }
             set(s, "campaigns", id, [JsonMember("status", str("running")), JsonMember("note", str(""))])
         }
+        "bounces" -> {
+            // Amazon SES puts an address that bounced (or complained) on the
+            // account's suppression list a few minutes after the send. Ask it
+            // for every sent recipient, and mark those contacts so that no
+            // follow-up goes to them; the sent time is kept.
+            let product = s.get("products", text(c, "productId")) ?? return refusal(404, "the campaign's product was removed")
+            let profile = if text(product, "awsProfile").isEmpty then "default" else text(product, "awsProfile")
+            let region = if text(product, "sesRegion").isEmpty then "eu-west-3" else text(product, "sesRegion")
+            let creds = match ses.credentials(profile) {
+                Ok(k) -> k
+                Err(e) -> return refusal(502, e.message)
+            }
+            var found = 0
+            var checked = 0
+            for t in targets {
+                if text(t, "status") != "sent" {
+                    continue
+                }
+                let to = text(t, "to")
+                if to.isEmpty {
+                    continue
+                }
+                checked += 1
+                match ses.suppressed(creds, region, to) {
+                    Ok(reason) -> if reason != null {
+                        found += 1
+                        set(s, "ctargets", text(t, "id"), [JsonMember("status", str("bounced")), JsonMember("reason", str("Amazon SES: ${reason.lower()}, the address does not work"))])
+                        let ct = s.get("contacts", text(t, "contactId"))
+                        if ct != null {
+                            set(s, "contacts", text(ct, "id"), [JsonMember("bounced", str(reason))])
+                        }
+                        let deal = s.get("deals", text(t, "dealId"))
+                        if deal != null {
+                            activity(s, text(deal, "id"), text(deal, "companyId"), "Bounced", "$to bounced (${reason.lower()}): campaign ${text(c, "name")}")
+                        }
+                    }
+                    Err(e) -> return refusal(502, "${e.message} ($found bounce(s) marked before this)")
+                }
+            }
+            set(s, "campaigns", id, [JsonMember("bouncesCheckedAt", str(stamp()))])
+            return Response.jsonText(JsonValue.Object([JsonMember("checked", JsonValue.Integer(checked)), JsonMember("bounced", JsonValue.Integer(found))]).show())
+        }
         "delete" -> {
             if status != "draft" {
                 return refusal(409, "only a draft can be deleted; cancel a started campaign instead")
