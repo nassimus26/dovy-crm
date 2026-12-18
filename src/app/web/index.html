@@ -426,7 +426,7 @@ function links(v){const ls=String(v||'').split('\n').map(x=>x.trim()).filter(Boo
 function tidy(s){return String(s||'').split('\n').filter(l=>!/^\s*\[[^\]]*\]\s*$/.test(l)).join('\n').replace(/\n{3,}/g,'\n\n').trim()}
 function prefs(){return S.prefs?.get('global')||{}}
 function testAddr(p){return prefs().testEmail||p?.testEmail||''}
-function showPreview(from,to,subject,body){const g=$('#pvdlg');const link=t=>esc(t).replace(/https?:\/\/[^\s<]+/g,u=>`<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+function showPreview(from,to,subject,body){const g=$('#pvdlg');const link=t=>esc(t).replace(/https?:\/\/[^\s<]+/g,m=>{const [,u,tail]=m.match(/^(.*?)([).,;:!?\]]*)$/);return `<a href="${u}" target="_blank" rel="noopener">${u}</a>${tail}`});
  g.innerHTML=`<div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0;color:#111">Preview</h3><button id="pvclose">Close</button></div><p class="pvh">From: ${esc(from)}<br>To: ${esc(to)}<br>Subject: <b style="color:#111">${esc(subject)}</b></p><hr><div class="pvb">${link(body)}</div>`;
  g.showModal()}
 document.addEventListener('click',e=>{const g=$('#pvdlg');if(e.target.id==='pvclose'||e.target===g)g.close()});
