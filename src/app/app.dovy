@@ -112,6 +112,7 @@ internal fun recordSend(s: Store, product: JsonValue, deal: JsonValue, contact: 
         JsonMember("contactId", JsonValue.Str(text(contact, "id"))),
         JsonMember("to", JsonValue.Str(to)),
         JsonMember("subject", JsonValue.Str(subject)),
+        JsonMember("templateId", JsonValue.Str(if template == null then "" else text(template, "id"))),
         JsonMember("messageId", JsonValue.Str(messageId)),
         JsonMember("at", JsonValue.Str("${at.date.iso()} ${at.time.iso()}")),
     ]), now())

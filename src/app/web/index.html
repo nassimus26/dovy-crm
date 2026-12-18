@@ -317,7 +317,7 @@ function campaignPlan(){
    const to=(ct.email||'').trim();let why='';
    if(!to)why='no email address';else if(ct.optOut)why='asked not to be contacted';else if(ct.bounced)why='bounced before';
    else if((cf.checked||p.sendTo==='verified')&&!verified(ct))why='address not checked by Hunter or Apollo';
-   else if(seen.has(to))why='same address twice';else if(sentToday(to))why='already emailed today';else if(inOpenCampaign(ct.id))why='already in another campaign';
+   else if(seen.has(to))why='same address twice';else if((()=>{const fam=new Set([t.id,...[...S.templates.values()].filter(x=>x.enOf===t.id).map(x=>x.id)]);const tt=variant(t,ct),subj=fill(tt,d,ct)(tt.subject);const x=[...(S.sends?.values()||[])].find(x=>(x.to||'').toLowerCase()===to.toLowerCase()&&(x.subject===subj||fam.has(x.templateId)));if(x){why='already got this email on '+String(x.at).slice(0,10);return true}})());else if(sentToday(to))why='already emailed today';else if(inOpenCampaign(ct.id))why='already in another campaign';
    if(why){out.push({d,ct,why});continue}
    seen.add(to);const tt=variant(t,ct);const f=fill(tt,d,ct);const subject=f(tt.subject),body=tidy(f(tt.body))+(sigFor(p,tt)?'\n\n'+f(sigFor(p,tt)):'');
    if(/\[(Votre nom|source|Une phrase)/.test(body)||/\{(Prénom|Entreprise)\}/.test(body)){out.push({d,ct,why:'a [placeholder] is left in the email'});continue}

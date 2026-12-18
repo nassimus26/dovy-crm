@@ -45,7 +45,23 @@ fun targetsOf(s: Store, campaignId: String): List<JsonValue> =
     (s.list("ctargets").ok() ?? []).filter { text(it, "campaignId") == campaignId }.sortedBy { number(it, "order", 0) }
 
 // Why this recipient must not get the email now, or null when it may.
-internal fun skipReason(s: Store, product: JsonValue, contact: JsonValue?, deal: JsonValue?, to: String, subject: String, content: String): String? {
+// A template with its other-language versions (one is the `enOf` of the other).
+fun templateFamily(s: Store, id: String): List<String> {
+    if id.isEmpty {
+        return []
+    }
+    let t = s.get("templates", id) ?? return [id]
+    let base = if text(t, "enOf").isEmpty then id else text(t, "enOf")
+    var ids = [base]
+    for x in s.list("templates").ok() ?? [] {
+        if text(x, "enOf") == base {
+            ids.add(text(x, "id"))
+        }
+    }
+    return ids
+}
+
+internal fun skipReason(s: Store, product: JsonValue, contact: JsonValue?, deal: JsonValue?, to: String, subject: String, content: String, templateId: String = ""): String? {
     let c = contact ?? return "the contact was removed"
     if deal == null {
         return "the deal was removed"
@@ -71,8 +87,18 @@ internal fun skipReason(s: Store, product: JsonValue, contact: JsonValue?, deal:
     if content.contains("[Votre nom]") or content.contains("[source]") or content.contains("[Une phrase") or content.contains("{Prénom}") or content.contains("{Entreprise}") {
         return "a [placeholder] is still in the email"
     }
+    let sends = (s.list("sends").ok() ?? []).filter { text(it, "to").lower() == to.lower() }
+    // The same email twice to one person (an earlier campaign, or a deal put
+    // back to an earlier stage) looks careless: the same subject, or the same
+    // template in either language, means they already have it.
+    let family = templateFamily(s, templateId)
+    for x in sends {
+        if text(x, "subject") == subject or (not family.isEmpty and family.contains(text(x, "templateId"))) {
+            return "already got this email on ${text(x, "at").split(" ")[0]}"
+        }
+    }
     let day = today().iso()
-    if (s.list("sends").ok() ?? []).any({ text(it, "to") == to and text(it, "at").startsWith(day) }) {
+    if sends.any({ text(it, "at").startsWith(day) }) {
         return "already emailed today"
     }
     return null
@@ -171,7 +197,7 @@ fun sendTarget(s: Store, campaign: JsonValue, target: JsonValue): Duration {
     let to = text(target, "to")
     let subject = text(target, "subject")
     let content = text(target, "body")
-    let why = skipReason(s, product, contact, deal, to, subject, content)
+    let why = skipReason(s, product, contact, deal, to, subject, content, text(campaign, "templateId"))
     if why != null {
         mark(s, tid, "skipped", why)
         return 0s
@@ -302,6 +328,7 @@ internal fun createCampaign(s: Store, req: Request): Response {
     let body = bodyOf(req) ?? return refusal(400, "the body is not JSON")
     let product = s.get("products", text(body, "productId")) ?? return refusal(404, "no such product")
     let name = text(body, "name").trim()
+    let templateId = text(body, "templateId")
     if name.isEmpty {
         return refusal(400, "give the campaign a name")
     }
@@ -334,7 +361,7 @@ internal fun createCampaign(s: Store, req: Request): Response {
         let contact = s.get("contacts", contactId)
         let deal = s.get("deals", text(it, "dealId"))
         let to = text(contact, "email").trim()
-        let why = skipReason(s, product, contact, deal, to, text(it, "subject"), text(it, "body"))
+        let why = skipReason(s, product, contact, deal, to, text(it, "subject"), text(it, "body"), templateId)
         _ = s.put("ctargets", tid, JsonValue.Object([
             JsonMember("campaignId", str(id)),
             JsonMember("dealId", str(text(it, "dealId"))),
