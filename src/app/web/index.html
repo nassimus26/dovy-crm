@@ -344,7 +344,7 @@ function renderNewCampaign(){
  const plan=campaignPlan(),first=plan.ok[0];
  const opt=(v,l,cur)=>`<option value="${esc(v)}"${v===cur?' selected':''}>${esc(l)}</option>`;
  return `<p><button id="campback" class="icon">‹ Campaigns</button></p><section class="box"><h3 style="margin-top:0">New campaign</h3>
- <div class="grid"><label>Name<input id="cf-name" value="${esc(cf.name)}" placeholder="e.g. Banks, first email"></label>
+ <div class="grid"><label>Name<input id="cf-name" value="${esc(cf.name)}" placeholder="Optional: the template name and date by default"></label>
  <label>Product<select id="cf-productId">${ps.map(p=>opt(p.id,p.name,cf.productId)).join('')}</select></label>
  <label>Template<select id="cf-templateId">${ts.map(t=>opt(t.id,t.name,cf.templateId)).join('')||'<option value="">No template for this product</option>'}</select></label>
  <label>Seconds between two emails<input id="cf-pace" type="number" min="1" max="3600" value="${esc(cf.pace)}"></label></div>
@@ -357,7 +357,7 @@ function renderNewCampaign(){
  ${plan.out.length?fold('cfout',`<span class="sub">Left out, and why (${plan.out.length})</span>`,`<ul class="sub">${plan.out.slice(0,200).map(o=>`<li>${esc(co(o.d).name)}${o.ct?' · '+esc(o.ct.name||o.ct.email||''):''}: ${esc(o.why)}</li>`).join('')}</ul>`,''):''}
  ${plan.ok.length?fold('cfwho',`<span class="sub">Recipients (${plan.ok.length})</span>`,`<ul class="sub">${plan.ok.map(o=>`<li>${esc(co(o.d).name)} · ${esc(o.ct.name)} &lt;${esc(o.ct.email)}&gt;</li>`).join('')}</ul>`,''):''}
  ${first?`<div class="row" style="margin-top:8px"><button id="cf-prev">Preview the email to ${esc(first.ct.name||first.ct.email)}</button></div>`:''}
- <div class="row" style="margin-top:10px"><button class="go" id="cf-create"${plan.ok.length&&cf.name.trim()?'':' disabled'}>Create the campaign (${plan.ok.length})</button><button id="cf-test"${plan.ok.length?'':' disabled'}>Send me the first 3 as tests</button></div>
+ <div class="row" style="margin-top:10px"><button class="go" id="cf-create"${plan.ok.length?'':' disabled'}>Create the campaign (${plan.ok.length})</button><button id="cf-test"${plan.ok.length?'':' disabled'}>Send me the first 3 as tests</button></div>
  <p class="sub">Creating it sends nothing: you check the list, then press Start.</p></section>`;
 }
 function renderCampaign(c){
@@ -392,7 +392,7 @@ $('#main').addEventListener('change',e=>{
  if(e.target.tagName==='INPUT'&&e.target.type!=='checkbox')return; // typed fields: a re-render here would swallow the click that blurred them
  render();
 });
-$('#main').addEventListener('input',e=>{if(e.target.id==='cf-name'){cf.name=e.target.value;const b=$('#cf-create');if(b)b.disabled=!(cf.name.trim()&&campaignPlan().ok.length)}});
+$('#main').addEventListener('input',e=>{if(e.target.id==='cf-name'){cf.name=e.target.value;const b=$('#cf-create');if(b)b.disabled=!campaignPlan().ok.length}});
 $('#main').addEventListener('click',async e=>{
  const b=e.target.closest('button,[data-camp]');if(!b)return;
  if(b.dataset.camp){campSel=b.dataset.camp;cpage=0;render();return}
@@ -400,7 +400,7 @@ $('#main').addEventListener('click',async e=>{
  if(b.id==='campback'){campSel=null;render();return}
  if(b.dataset.cpage!==undefined){cpage=+b.dataset.cpage;render();return}
  if(b.id==='cf-create'){const plan=campaignPlan();if(!plan.ok.length)return;b.disabled=true;
-  try{const r=await call('POST','/api/campaigns',{name:cf.name.trim(),productId:cf.productId,templateId:cf.templateId,pace:cf.pace,filters:JSON.stringify({stage:cf.stage,pri:cf.pri,tag:cf.tag,checked:cf.checked,who:cf.who}),targets:plan.ok.map(o=>({dealId:o.d.id,contactId:o.ct.id,subject:o.subject,body:o.body}))});
+  try{const r=await call('POST','/api/campaigns',{name:cf.name.trim()||((S.templates.get(cf.templateId)?.name||'Campaign')+' · '+new Date().toLocaleDateString()),productId:cf.productId,templateId:cf.templateId,pace:cf.pace,filters:JSON.stringify({stage:cf.stage,pri:cf.pri,tag:cf.tag,checked:cf.checked,who:cf.who}),targets:plan.ok.map(o=>({dealId:o.d.id,contactId:o.ct.id,subject:o.subject,body:o.body}))});
    cf.name='';campSel=r.id;cpage=0;await refresh();toast('Campaign created: check it, then press Start')}catch(err){b.disabled=false;toast(err.message)}return}
  if(b.id==='cf-prev'){const o=campaignPlan().ok[0],p=S.products.get(cf.productId)||{};if(o)showPreview(`${p.fromName||''} <${p.fromEmail||'(no sender set)'}>`,`${o.ct.name||''} <${o.ct.email}>`,o.subject,o.body);return}
  if(b.id==='cf-test'){const plan=campaignPlan();b.disabled=true;let n=0;
