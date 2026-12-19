@@ -176,7 +176,9 @@ const SEC_DEF={about:false,contacts:true,email:true,activity:false,funnel:false,
 const secOpen=k=>SEC[k]??SEC_DEF[k]??true;
 const fold=(k,title,body,cls='box')=>`<details class="${cls} fold" data-sec="${k}"${secOpen(k)?' open':''}><summary>${title}</summary>${body}</details>`;
 const openCt=new Set();const PER=20;
-const bestContact=cid=>{const l=contactsOf(cid);return l.find(x=>x.email&&!x.optOut&&!x.bounced)||l.find(x=>x.email)||l[0]};
+// An executive (CEO, PDG, DG, président) is picked only when the company has no other usable contact: the emails are written for the security lead.
+const isExec=x=>/\b(ceo|pdg|chief executive|directeur g[ée]n[ée]ral|directrice g[ée]n[ée]rale|pr[ée]sident|pr[ée]sidente|managing director)\b/i.test(x.role||'')&&!/s[ée]curit|cyber|ciso|rssi/i.test(x.role||'');
+const bestContact=cid=>{const l=contactsOf(cid),ok=x=>x.email&&!x.optOut&&!x.bounced;return l.find(x=>ok(x)&&!isExec(x))||l.find(ok)||l.find(x=>x.email)||l[0]};
 const isOpen=d=>!['Won','Lost','Do not contact'].includes(d.stage);
 
 function renderProd(){
