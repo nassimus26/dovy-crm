@@ -26,14 +26,14 @@ import sync.{Atomic}
 // Seconds between two emails when a campaign does not say.
 const PACE_SECONDS: Int = 4
 
-fun stamp(): String {
+internal fun stamp(): String {
     let at = Instant.now().atZone("Europe/Paris").dateTime
     return "${at.date.iso()} ${at.time.iso().split(".")[0]}"
 }
 
-fun str(v: String): JsonValue = JsonValue.Str(v)
+internal fun str(v: String): JsonValue = JsonValue.Str(v)
 
-fun set(s: Store, coll: String, id: String, members: List<JsonMember>) {
+internal fun set(s: Store, coll: String, id: String, members: List<JsonMember>) {
     _ = s.patch(coll, id, JsonValue.Object(members), Instant.now().nanos)
 }
 

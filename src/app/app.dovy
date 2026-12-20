@@ -283,6 +283,7 @@ pub fun routes(s: Store, settings: Settings): Router = Router()
     .post("/api/send-test") { req -> sendTest(s, settings, req) }
     .post("/api/campaigns") { req -> createCampaign(s, req) }
     .post("/api/campaigns/{id}/{action}") { req -> actOnCampaign(s, settings, req) }
+    .post("/api/inbox/check") { req -> checkInboxNow(s, req) }
     .use { req, next -> guarded(req, next) }
 
 test "tells checked addresses from the others" {

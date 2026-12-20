@@ -81,6 +81,21 @@ DOVY_CRM_SES_ENDPOINT=http://127.0.0.1:9911 AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCES
   ./target/release/dovy_crm --allow-sending --data /tmp/try
 ```
 
+## STOP replies
+
+Every email carries a STOP line and a `List-Unsubscribe` header, and no email or campaign goes to a contact marked as opted out. The CRM also reads the replies itself, so nobody has to mark them by hand. Write the mailbox the emails are sent from in `~/.config/dovy-crm/imap` (keep it to yourself: `chmod 600`):
+
+```
+host = ssl0.ovh.net
+port = 993
+user = contact@example.com
+password = ...
+```
+
+Every 5 minutes, and on `POST /api/inbox/check`, the CRM opens the mailbox read-only over IMAP; nothing is marked as read, moved or deleted. When a reply's subject is STOP, or one of the first lines the person wrote (above the quoted email) asks to stop or refuses (STOP, unsubscribe, désinscrire, ne plus recevoir, not interested, pas intéressé, non merci…), the CRM opts out the contact who sent it. That is the same address, or else the one contact of that domain whose address or surname is part of it (`alice.martin@` for `alice@`). It logs an "Opt-out" activity on the deal. Only that person is opted out. The deal moves to "Do not contact" only when nobody else at the company can still be written to. A STOP that matches no contact is listed under `unmatched` in `prefs/inbox`, to be checked by hand.
+
+The same look catches bounces that Amazon SES's suppression list misses, when a server accepts the email and refuses it later by email. A message from a mail system (mailer-daemon, postmaster) whose subject says the email was not delivered (Undeliverable, Delivery Status Notification, Non remis, Returned mail…) marks every contact whose address it names as `bounced`, so no email goes to that address again. An out-of-office reply relayed by the mail system has no such subject and is left alone.
+
 ## Prospecting in France and the EU
 
 The CNIL allows B2B prospecting email to a professional address without prior

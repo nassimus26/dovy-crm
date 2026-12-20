@@ -145,9 +145,12 @@ fun main(args: List<String>): Result<Unit> {
     // The one sender of campaigns runs beside the server until it ends.
     let stop = Atomic<Bool>(false)
     let sender = async { app.campaignWorker(s, settings, stop) }
+    // The reader of replies opts out whoever answers STOP (app/inbox.dovy).
+    let reader = async { app.inboxWorker(s, stop) }
     let served = Server(host = "127.0.0.1", port = options.port).serveUntilShutdown(app.routes(s, settings))
     stop.store(true)
     await sender
+    await reader
     served?
     s.close()
     return Ok(Unit)

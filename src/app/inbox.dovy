@@ -1,0 +1,780 @@
+// Inbox: reads the replies to the CRM's emails over IMAP. When a contact
+// answers STOP, it marks that contact as opted out, so no campaign or
+// email goes to them again: every send checks `optOut` first.
+// Only that contact is affected. The company's deal and its other contacts
+// stay as they are, unless nobody else at the company can still be
+// written to; then the deal moves to "Do not contact".
+//
+// It runs only when ~/.config/dovy-crm/imap (or the file named by
+// DOVY_CRM_IMAP) holds the mailbox the emails are sent from:
+//
+//     host = ssl0.ovh.net
+//     port = 993
+//     user = contact@example.com
+//     password = ...
+//
+// The mailbox is opened read-only (EXAMINE), so nothing is marked as read,
+// moved or deleted. The last message read is kept in prefs/inbox.
+
+import fs
+import os
+import http.{Request, Response}
+import json.{JsonMember, JsonValue}
+import net.tls.{TlsStream}
+import store.{Store, flag, number, text}
+import sync.{Atomic}
+import time.{Instant}
+
+// Minutes between two looks at the mailbox.
+const INBOX_MINUTES: Int = 5
+// Days back a first look reads.
+const INBOX_DAYS: Int = 14
+
+pub value Mailbox(pub host: String, pub port: Int, pub user: String, pub password: String)
+
+pub value InboxError(pub detail: String) : Error {
+    get message = detail
+}
+
+// A reply to a command: its untagged lines and the literals the server
+// sent with them, in order.
+value Reply(lines: List<String>, literals: List<Bytes>)
+
+// What one look at the mailbox did.
+value Found(optedOut: Int, bounced: Int)
+
+// What a message says, as far as STOP and bounces are concerned.
+pub value Mail(pub from: String, pub subject: String, pub text: String, pub automatic: Bool)
+
+// The mailbox file, or null when there is none (the inbox is then off).
+pub fun mailbox(): Mailbox? {
+    let home = os.env("HOME") ?? ""
+    let path = os.env("DOVY_CRM_IMAP") ?? "$home/.config/dovy-crm/imap"
+    let t = fs.readText(path).ok() ?? return null
+    return parseMailbox(t)
+}
+
+pub fun parseMailbox(t: String): Mailbox? {
+    var host = ""
+    var port = 993
+    var user = ""
+    var password = ""
+    for raw in t.lines() {
+        let line = raw.trim()
+        if line.isEmpty or line.startsWith("#") or not line.contains("=") {
+            continue
+        }
+        let key = line.split("=")[0]
+        let v = line.drop(key.charCount() + 1).trim()
+        match key.trim().lower() {
+            "host" -> { host = v }
+            "port" -> { port = v.toInt() ?? 993 }
+            "user" -> { user = v }
+            "password" -> { password = v }
+            else -> {}
+        }
+    }
+    if host.isEmpty or user.isEmpty or password.isEmpty {
+        return null
+    }
+    return Mailbox(host, port, user, password)
+}
+
+// ---------------------------------------------------------------------
+// IMAP (RFC 9051), only what reading needs.
+
+class Imap(tls: TlsStream) {
+    internal var buffer = ByteBuffer()
+    internal var next = 1
+
+    internal fun more(): Result<Unit, InboxError> {
+        let got = tls.read().ok() ?? return Err(InboxError("the connection closed"))
+        if got.count == 0 {
+            return Err(InboxError("the connection closed"))
+        }
+        buffer.addBytes(got)
+        return Ok(Unit)
+    }
+
+    internal fun line(): Result<String, InboxError> {
+        while true {
+            let have = buffer.toBytes()
+            let at = have.indexOf(u8(10))
+            if at != null {
+                let end = if at > 0 and have.readU8(at - 1) == 13 { at - 1 } else { at }
+                let l = lossy(have.slice(0, end))
+                buffer = ByteBuffer()
+                buffer.addBytes(have.drop(at + 1))
+                return Ok(l)
+            }
+            more()?
+        }
+        return Err(InboxError("no reply"))
+    }
+
+    internal fun exactly(n: Int): Result<Bytes, InboxError> {
+        while buffer.count < n {
+            more()?
+        }
+        let have = buffer.toBytes()
+        buffer = ByteBuffer()
+        buffer.addBytes(have.drop(n))
+        return Ok(have.take(n))
+    }
+
+    // Sends a command and reads up to its tagged reply. The command text
+    // is never put in an error: LOGIN carries the password.
+    internal fun command(cmd: String): Result<Reply, InboxError> {
+        let tag = "a$next"
+        next += 1
+        if tls.write("$tag $cmd\r\n".bytes()).ok() == null {
+            return Err(InboxError("the connection closed"))
+        }
+        var lines: List<String> = []
+        var literals: List<Bytes> = []
+        while true {
+            let l = line()?
+            if l.startsWith("$tag ") {
+                let status = l.drop(tag.charCount() + 1)
+                if not status.startsWith("OK") {
+                    return Err(InboxError("the server refused ${cmd.split(" ")[0]}: $status"))
+                }
+                return Ok(Reply(lines, literals))
+            }
+            lines.add(l)
+            let n = literalSize(l)
+            if n != null {
+                literals.add(exactly(n)?)
+            }
+        }
+        return Err(InboxError("no reply"))
+    }
+}
+
+// The size of the literal a line announces ({123} at its end), or null.
+fun literalSize(l: String): Int? {
+    if not l.endsWith("}") or not l.contains("{") {
+        return null
+    }
+    let parts = l.split("{")
+    let last = parts[parts.count - 1]
+    return last.take(last.charCount() - 1).toInt()
+}
+
+fun quoted(v: String): String = "\"${v.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+
+const MONTHS: List<String> = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+fun imapDate(daysAgo: Int): String {
+    let d = Instant.now().atZone("Europe/Paris").dateTime.date.plusDays(-daysAgo)
+    return "${d.day}-${MONTHS[d.month - 1]}-${d.year}"
+}
+
+// Reads the messages that came since the last look and acts on every STOP.
+// Answers how many contacts were opted out.
+internal fun checkInbox(s: Store, mb: Mailbox): Result<Found, InboxError> {
+    let tls = match TlsStream.connect(mb.host, mb.port) {
+        Ok(t) -> t
+        Err(e) -> return Err(InboxError("TLS with ${mb.host}: ${e.message}"))
+    }
+    let c = Imap(tls)
+    let done = readInbox(s, c, mb)
+    _ = c.command("LOGOUT")
+    tls.close()
+    return done
+}
+
+fun readInbox(s: Store, c: Imap, mb: Mailbox): Result<Found, InboxError> {
+    _ = c.line()?
+    _ = c.command("LOGIN ${quoted(mb.user)} ${quoted(mb.password)}")?
+    let opened = c.command("EXAMINE INBOX")?
+    var validity = ""
+    for l in opened.lines {
+        if l.contains("[UIDVALIDITY ") {
+            validity = l.split("[UIDVALIDITY ")[1].split("]")[0]
+        }
+    }
+    let state = s.get("prefs", "inbox")
+    var last = if text(state, "uidValidity") == validity { number(state, "lastUid", 0) } else { 0 }
+    let found = c.command("UID SEARCH SINCE ${imapDate(INBOX_DAYS)}")?
+    var uids: List<Int> = []
+    for l in found.lines {
+        if l.startsWith("* SEARCH") {
+            for w in l.split(" ") {
+                let n = w.toInt()
+                if n != null and n > last {
+                    uids.add(n)
+                }
+            }
+        }
+    }
+    var stops = 0
+    var bounces = 0
+    for uid in uids {
+        let h = c.command("UID FETCH $uid (BODY.PEEK[HEADER.FIELDS (FROM SUBJECT CONTENT-TYPE CONTENT-TRANSFER-ENCODING AUTO-SUBMITTED)])")?
+        let b = c.command("UID FETCH $uid (BODY.PEEK[TEXT]<0.8000>)")?
+        let header = if h.literals.isEmpty { "" } else { lossy(h.literals[0]) }
+        let body = if b.literals.isEmpty { "" } else { lossy(b.literals[0]) }
+        let m = parseMail(header, body)
+        if isBounce(m) {
+            bounces += markBounced(s, m)
+        } else if not m.automatic and isStop(m.subject, m.text) {
+            if optOutSender(s, m.from) {
+                stops += 1
+            }
+        }
+        last = max(last, uid)
+        saveState(s, validity, last, "")
+    }
+    saveState(s, validity, last, "")
+    return Ok(Found(stops, bounces))
+}
+
+fun saveState(s: Store, validity: String, last: Int, error: String) {
+    let before = s.get("prefs", "inbox")
+    _ = s.put("prefs", "inbox", JsonValue.Object([
+        JsonMember("id", str("inbox")),
+        JsonMember("uidValidity", str(validity)),
+        JsonMember("lastUid", JsonValue.Integer(last)),
+        JsonMember("lastCheck", str(stamp())),
+        JsonMember("lastError", str(error)),
+        JsonMember("unmatched", str(text(before, "unmatched"))),
+    ]), Instant.now().nanos)
+}
+
+// ---------------------------------------------------------------------
+// Reading a message.
+
+// UTF-8, or with the bytes that are not replaced: a cut at the end of a
+// partial fetch is dropped first.
+pub fun lossy(b: Bytes): String {
+    var cut = 0
+    while cut < 4 and cut < b.count {
+        let t = b.slice(0, b.count - cut).decodeUtf8()
+        if t != null {
+            return t
+        }
+        cut += 1
+    }
+    var out = List<u8>()
+    var i = 0
+    while i < b.count {
+        let v = b.readU8(i)
+        out.add(if v < 128 { u8(v) } else { u8(63) })
+        i += 1
+    }
+    return Bytes.of(out).decodeUtf8() ?? ""
+}
+
+fun hex(v: Int): Int {
+    if v >= 48 and v <= 57 {
+        return v - 48
+    }
+    if v >= 65 and v <= 70 {
+        return v - 55
+    }
+    if v >= 97 and v <= 102 {
+        return v - 87
+    }
+    return -1
+}
+
+// Quoted-printable (RFC 2045), soft line breaks removed.
+pub fun unquote(s: String): Bytes {
+    let b = s.replace("\r", "").bytes()
+    var out = List<u8>()
+    var i = 0
+    while i < b.count {
+        let v = b.readU8(i)
+        if v == 61 and i + 1 < b.count and b.readU8(i + 1) == 10 {
+            i += 2
+            continue
+        }
+        if v == 61 and i + 2 < b.count {
+            let hi = hex(b.readU8(i + 1))
+            let lo = hex(b.readU8(i + 2))
+            if hi >= 0 and lo >= 0 {
+                out.add(u8(hi * 16 + lo))
+                i += 3
+                continue
+            }
+        }
+        out.add(u8(v))
+        i += 1
+    }
+    return Bytes.of(out)
+}
+
+fun unbase64(s: String): String {
+    let clean = s.replace("\r", "").replace("\n", "").replace(" ", "").replace("\t", "")
+    let whole = clean.take(clean.charCount() / 4 * 4)
+    return lossy(fromBase64(whole))
+}
+
+// Standard base64 (RFC 4648); stops at the padding or at a character
+// that is not base64.
+fun fromBase64(s: String): Bytes {
+    let b = s.bytes()
+    var out = List<u8>()
+    var acc = 0
+    var bits = 0
+    var i = 0
+    while i < b.count {
+        let c = b.readU8(i)
+        i += 1
+        let v = if c >= 65 and c <= 90 { c - 65 } else if c >= 97 and c <= 122 { c - 71 } else if c >= 48 and c <= 57 { c + 4 } else if c == 43 { 62 } else if c == 47 { 63 } else { -1 }
+        if v < 0 {
+            break
+        }
+        acc = (acc * 64 + v) % 16777216
+        bits += 6
+        if bits >= 8 {
+            bits -= 8
+            out.add(u8((acc / pow2(bits)) % 256))
+        }
+    }
+    return Bytes.of(out)
+}
+
+fun pow2(n: Int): Int {
+    var r = 1
+    var i = 0
+    while i < n {
+        r *= 2
+        i += 1
+    }
+    return r
+}
+
+// A header with RFC 2047 encoded words written out.
+pub fun decodeWords(s: String): String {
+    if not s.contains("=?") {
+        return s
+    }
+    // =?charset?B?data?= is five pieces when cut at every ?: one ending in
+    // =, the charset, B or Q, the data, one starting with =.
+    let q = s.split("?")
+    var out = ""
+    var cur = q[0]
+    var i = 0
+    while i < q.count {
+        let enc = if i + 2 < q.count { q[i + 2].lower() } else { "" }
+        if cur.endsWith("=") and i + 4 < q.count and (enc == "b" or enc == "q") and q[i + 4].startsWith("=") {
+            var before = cur.take(cur.charCount() - 1)
+            if before.trim().isEmpty and not out.isEmpty {
+                before = ""
+            }
+            let word = if enc == "b" { unbase64(q[i + 3]) } else { lossy(unquote(q[i + 3].replace("_", " "))) }
+            out = "$out$before$word"
+            i += 4
+            cur = q[i].drop(1)
+        } else {
+            out = if i + 1 < q.count { "$out$cur?" } else { "$out$cur" }
+            i += 1
+            cur = if i < q.count { q[i] } else { "" }
+        }
+    }
+    return out
+}
+
+// A field of a header block, unfolded, or "".
+fun field(header: String, name: String): String {
+    let unfolded = header.replace("\r", "").replace("\n ", " ").replace("\n\t", " ")
+    let key = "${name.lower()}:"
+    for l in unfolded.lines() {
+        if l.lower().startsWith(key) {
+            return l.drop(key.charCount()).trim()
+        }
+    }
+    return ""
+}
+
+// A parameter of a header value: boundary="abc" gives abc.
+fun param(value: String, name: String): String {
+    for piece in value.split(";") {
+        let p = piece.trim()
+        if p.lower().startsWith("${name.lower()}=") {
+            return p.drop(name.charCount() + 1).trim().replace("\"", "")
+        }
+    }
+    return ""
+}
+
+fun decoded(cte: String, content: String): String = match cte.trim().lower() {
+    "base64" -> unbase64(content)
+    "quoted-printable" -> lossy(unquote(content))
+    else -> content
+}
+
+// The text of an HTML part, every tag a line break.
+fun stripTags(html: String): String {
+    var out = ""
+    var first = true
+    for piece in html.split("<") {
+        if first {
+            out = piece
+            first = false
+        } else if piece.contains(">") {
+            out = "$out\n${piece.drop(piece.split(">")[0].charCount() + 1)}"
+        }
+    }
+    return out.replace("&nbsp;", " ").replace("&amp;", "&")
+}
+
+// The text a person wrote: the first text/plain part, or else the first
+// HTML part without its tags.
+pub fun textOf(contentType: String, cte: String, body: String, depth: Int = 0): String {
+    let ct = contentType.lower()
+    if ct.contains("multipart/") and depth < 4 {
+        let boundary = param(contentType, "boundary")
+        if boundary.isEmpty {
+            return body
+        }
+        var html = ""
+        var first = true
+        for part in body.replace("\r", "").split("--$boundary") {
+            if first {
+                first = false
+                continue
+            }
+            if part.startsWith("--") or not part.contains("\n\n") {
+                continue
+            }
+            let head = part.split("\n\n")[0]
+            let content = part.drop(head.charCount() + 2)
+            let pct = field(head, "content-type")
+            let pcte = field(head, "content-transfer-encoding")
+            if pct.lower().contains("multipart/") {
+                let inner = textOf(pct, pcte, content, depth + 1)
+                if not inner.trim().isEmpty {
+                    return inner
+                }
+            } else if pct.isEmpty or pct.lower().startsWith("text/plain") {
+                return decoded(pcte, content)
+            } else if pct.lower().startsWith("text/html") and html.isEmpty {
+                html = stripTags(decoded(pcte, content))
+            }
+        }
+        return html
+    }
+    let t = decoded(cte, body)
+    return if ct.startsWith("text/html") { stripTags(t) } else { t }
+}
+
+pub fun parseMail(header: String, body: String): Mail {
+    var from = field(header, "from")
+    if from.contains("<") {
+        from = from.split("<")[1].split(">")[0]
+    }
+    let auto = field(header, "auto-submitted").lower()
+    return Mail(
+        from.trim().lower(),
+        decodeWords(field(header, "subject")),
+        textOf(field(header, "content-type"), field(header, "content-transfer-encoding"), body),
+        not auto.isEmpty and auto != "no",
+    )
+}
+
+// Words of a line, lower case, punctuation dropped.
+fun words(l: String): List<String> {
+    var t = l.lower()
+    for p in [".", ",", ";", ":", "!", "?", "«", "»", "\"", "'", "(", ")", "*", "-", "_", "\t"] {
+        t = t.replace(p, " ")
+    }
+    return t.split(" ").filter { not it.isEmpty }
+}
+
+const STOP_PHRASES: List<String> = ["unsubscribe", "désinscri", "desinscri", "désabonn", "desabonn", "ne plus recevoir", "ne plus être contacté", "ne plus etre contacte", "remove me", "retirez-moi", "retirez moi", "not interested", "pas intéressé", "pas interesse", "ne m'intéresse pas", "ne nous intéresse pas", "ne m'interesse pas", "ne nous interesse pas", "no thanks", "no thank you", "non merci"]
+
+fun stopLine(l: String): Bool {
+    let t = l.lower()
+    for p in STOP_PHRASES {
+        if t.contains(p) {
+            return true
+        }
+    }
+    let w = words(l)
+    return w.count >= 1 and w.count <= 4 and w[0] == "stop"
+}
+
+// Whether a reply asks for no more emails: its subject is STOP (the
+// List-Unsubscribe link writes that), or the first line the person wrote
+// says so. Quoted text below is never read, so the STOP in our own footer
+// does not count.
+pub fun isStop(subject: String, body: String): Bool {
+    var subj = subject.trim()
+    var again = true
+    while again {
+        again = false
+        let w = words(subj)
+        if w.count > 0 and ["re", "tr", "fw", "fwd", "aw", "réf", "ref"].contains(w[0]) and subj.contains(":") {
+            subj = subj.drop(subj.split(":")[0].charCount() + 1).trim()
+            again = true
+        }
+    }
+    if stopLine(subj) and words(subj).count <= 2 {
+        return true
+    }
+    // The first lines the person wrote, up to the quoted email.
+    var read = 0
+    for raw in body.replace("\r", "").lines() {
+        let l = raw.trim()
+        if l.isEmpty {
+            continue
+        }
+        let low = l.lower()
+        if l.startsWith(">") or low.startsWith("from:") or low.startsWith("de :") or low.startsWith("de:") or low.startsWith("-----") or low.startsWith("____") or low.endsWith("a écrit :") or low.endsWith("a écrit:") or low.endsWith("wrote:") {
+            return false
+        }
+        if stopLine(l) {
+            return true
+        }
+        read += 1
+        if read >= 4 {
+            return false
+        }
+    }
+    return false
+}
+
+// ---------------------------------------------------------------------
+// Acting on a STOP.
+
+fun localWords(email: String): List<String> =
+    email.split("@")[0].replace("-", ".").replace("_", ".").split(".").filter { not it.isEmpty }
+
+// The contact who wrote from `from`: the same address, or else the one
+// contact of that domain whose address or surname is part of it
+// (alice.martin@ for alice@). Null when none or several fit.
+pub fun senderOf(contacts: List<JsonValue>, from: String): JsonValue? {
+    for c in contacts {
+        if text(c, "email").trim().lower() == from {
+            return c
+        }
+    }
+    if not from.contains("@") {
+        return null
+    }
+    let domain = from.split("@")[1]
+    let mine = localWords(from)
+    var found: List<JsonValue> = []
+    for c in contacts {
+        let email = text(c, "email").trim().lower()
+        if not email.endsWith("@$domain") {
+            continue
+        }
+        let local = email.split("@")[0]
+        let names = words(text(c, "name"))
+        let surname = if names.isEmpty { "" } else { names[names.count - 1] }
+        if mine.contains(local) or (surname.charCount() > 2 and mine.contains(surname)) {
+            found.add(c)
+        }
+    }
+    return if found.count == 1 { found[0] } else { null }
+}
+
+// Opts out whoever sent a STOP from `from`; answers whether someone was.
+fun optOutSender(s: Store, from: String): Bool {
+    let contacts = s.list("contacts").ok() ?? []
+    let c = senderOf(contacts, from)
+    if c == null {
+        let state = s.get("prefs", "inbox")
+        let note = "${stamp()} STOP from $from: no contact matches, check it by hand"
+        let before = text(state, "unmatched")
+        _ = s.patch("prefs", "inbox", JsonValue.Object([JsonMember("unmatched", str(if before.isEmpty { note } else { "$before\n$note" }))]), Instant.now().nanos)
+        print("inbox: $note")
+        return false
+    }
+    if flag(c, "optOut") {
+        return false
+    }
+    let id = text(c, "id")
+    let companyId = text(c, "companyId")
+    set(s, "contacts", id, [JsonMember("optOut", JsonValue.Bool(true)), JsonMember("optOutAt", str(stamp())), JsonMember("optOutSource", str("replied STOP from $from"))])
+    var reachable = false
+    for o in contacts {
+        if text(o, "companyId") == companyId and text(o, "id") != id and not flag(o, "optOut") and text(o, "email").contains("@") and text(o, "bounced").isEmpty {
+            reachable = true
+        }
+    }
+    for d in s.list("deals").ok() ?? [] {
+        if text(d, "companyId") != companyId {
+            continue
+        }
+        let others = if reachable { "the company's other contacts can still be written to" } else { "nobody else at the company: the deal is closed" }
+        activity(s, text(d, "id"), companyId, "Opt-out", "${text(c, "name")} replied STOP from $from: no more emails to them. ${others}")
+        if not reachable {
+            set(s, "deals", text(d, "id"), [JsonMember("stage", str("Do not contact")), JsonMember("nextStep", str(""))])
+        }
+    }
+    print("inbox: ${text(c, "name")} ($from) replied STOP: opted out")
+    return true
+}
+
+// ---------------------------------------------------------------------
+// Bounces. Amazon SES's suppression list misses many of them: a server
+// that accepts the email and refuses it later answers by email instead.
+
+const BOUNCE_SUBJECTS: List<String> = ["undeliverable", "undelivered", "delivery status notification", "returned mail", "non remis", "non recapitabile", "n'a pas pu être délivré", "mail delivery failed", "delivery failure", "échec de la remise", "unzustellbar", "no se puede entregar"]
+
+// Whether a message is a bounce: from a mail system, with a subject that
+// says the email was not delivered. An out-of-office reply relayed by the
+// mail system has no such subject.
+pub fun isBounce(m: Mail): Bool {
+    let subj = m.subject.lower()
+    var said = false
+    for k in BOUNCE_SUBJECTS {
+        if subj.contains(k) {
+            said = true
+        }
+    }
+    let local = m.from.split("@")[0]
+    return said and (local.contains("mailer-daemon") or local.contains("postmaster") or local.contains("no-reply") or local.contains("noreply") or m.from.isEmpty)
+}
+
+// Every address written in a text.
+pub fun addressesIn(t: String): List<String> {
+    var clean = t.lower()
+    for p in ["<", ">", "(", ")", "[", "]", ";", ",", "\"", "'", "\t", "\n", "mailto:"] {
+        clean = clean.replace(p, " ")
+    }
+    var found: List<String> = []
+    for w in clean.split(" ") {
+        var a = w.trim()
+        while a.endsWith(".") or a.endsWith(":") {
+            a = a.take(a.charCount() - 1)
+        }
+        if a.contains("@") and a.split("@").count == 2 and a.split("@")[1].contains(".") and not found.contains(a) {
+            found.add(a)
+        }
+    }
+    return found
+}
+
+// Whether `email` is written in the text, even run into the next word
+// (some bounces write "a@b.comMessieurs"), but not as the end of a longer
+// address.
+pub fun mentions(t: String, email: String): Bool {
+    let parts = t.lower().split(email)
+    var i = 0
+    while i + 1 < parts.count {
+        let before = parts[i]
+        let last = if before.isEmpty { " " } else { before.drop(before.charCount() - 1) }
+        if not "abcdefghijklmnopqrstuvwxyz0123456789._%+-".contains(last) {
+            return true
+        }
+        i += 1
+    }
+    return false
+}
+
+// Marks as bounced every contact whose address a bounce names; answers
+// how many were not marked before.
+fun markBounced(s: Store, m: Mail): Int {
+    let named = addressesIn(m.text)
+    var marked = 0
+    for c in s.list("contacts").ok() ?? [] {
+        let email = text(c, "email").trim().lower()
+        if email.isEmpty or not (named.contains(email) or mentions(m.text, email)) or not text(c, "bounced").isEmpty {
+            continue
+        }
+        set(s, "contacts", text(c, "id"), [JsonMember("bounced", str("bounce email: ${m.subject}"))])
+        for d in s.list("deals").ok() ?? [] {
+            if text(d, "companyId") == text(c, "companyId") {
+                activity(s, text(d, "id"), text(d, "companyId"), "Bounced", "$email bounced (${m.subject}): no more emails to this address")
+            }
+        }
+        print("inbox: $email bounced: marked")
+        marked += 1
+    }
+    return marked
+}
+
+// Looks at the mailbox every few minutes until `stop` is set.
+pub fun inboxWorker(s: Store, stop: Atomic<Bool>) {
+    var nextAt = 0
+    while not stop.load() {
+        if Instant.now().nanos >= nextAt {
+            nextAt = Instant.now().nanos + INBOX_MINUTES * 60 * 1000000000
+            _ = lookNow(s)
+        }
+        sleep(1s)
+    }
+}
+
+fun lookNow(s: Store): Result<Found, InboxError> {
+    let mb = mailbox() ?? return Err(InboxError("no mailbox: write ~/.config/dovy-crm/imap"))
+    return match checkInbox(s, mb) {
+        Ok(n) -> Ok(n)
+        Err(e) -> {
+            let state = s.get("prefs", "inbox")
+            saveState(s, text(state, "uidValidity"), number(state, "lastUid", 0), e.message)
+            print("inbox: ${e.message}")
+            Err(e)
+        }
+    }
+}
+
+// POST /api/inbox/check: looks at the mailbox now.
+internal fun checkInboxNow(s: Store, req: Request): Response = match lookNow(s) {
+    Ok(n) -> Response.jsonText(JsonValue.Object([JsonMember("optedOut", JsonValue.Integer(n.optedOut)), JsonMember("bounced", JsonValue.Integer(n.bounced))]).show())
+    Err(e) -> refusal(502, e.message)
+}
+
+test "reads the mailbox file" {
+    let m = parseMailbox("# OVH\nhost = ssl0.ovh.net\nport=993\nuser = contact@example.com\npassword = a=b c\n") ?? fail("no mailbox")
+    assert m.host == "ssl0.ovh.net"
+    assert m.port == 993
+    assert m.password == "a=b c"
+    assert parseMailbox("host = x\n") == null
+}
+
+test "tells a STOP from other replies" {
+    assert isStop("STOP", "")
+    assert isStop("Re: Acme : êtes-vous prêt pour la transition post-quantique ?", "STOP\n\nLe 20 déc. 2026, Nassim a écrit :\n> Bonjour")
+    assert isStop("RE: x", "Stop merci\n")
+    assert isStop("Re: x", "\n  Merci de me désinscrire.\n")
+    assert isStop("Re: x", "Please unsubscribe me")
+    assert not isStop("Re: x", "Bonjour, je suis intéressé, appelons-nous mardi.\n> répondez simplement « STOP ».")
+    assert not isStop("Re: x", "> STOP")
+    assert not isStop("Re: x", "Stop sending me things about your quantum stuff, it is not relevant to us at all")
+    assert not isStop("Réponse automatique : absent", "Je suis absent jusqu'au 5 janvier.")
+    assert isStop("Re: Acme : êtes-vous prêt pour la transition post-quantique ?", "Hello,\nI'm not interested.\nThanks for understanding.\n")
+    assert isStop("RE: x", "Bonjour,\n\nCela ne nous intéresse pas, merci.\n")
+    assert not isStop("Re: x", "Bonjour,\nMerci, pouvez-vous m'envoyer la présentation ?\nCordialement\nLe 18 déc. 2026, Nassim a écrit :\n> Pour ne plus recevoir de message, répondez simplement « STOP ».")
+    assert not isStop("Re: x", "Hi\nFrom: Nassim\nunsubscribe here")
+}
+
+test "reads the text of a reply" {
+    let ct = "multipart/alternative; boundary=\"b1\""
+    let body = "--b1\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\nU1RPUA0KDQpMZSAyMCBkw6ljLg==\r\n--b1\r\nContent-Type: text/html\r\n\r\n<div>STOP</div>\r\n--b1--\r\n"
+    assert textOf(ct, "", body).startsWith("STOP")
+    assert stripTags("<div>STOP</div><br>").contains("\nSTOP")
+    assert lossy(unquote("d=C3=A9sinscri=\nre")) == "désinscrire"
+    assert decodeWords("=?UTF-8?B?U1RPUA==?=") == "STOP"
+    assert decodeWords("Re: =?utf-8?Q?d=C3=A9sinscription?= =?utf-8?B?IG1lcmNp?=") == "Re: désinscription merci"
+    assert decodeWords("Re: Acme ?") == "Re: Acme ?"
+    let m = parseMail("From: Alice Martin <Alice.Martin@acme.example>\r\nSubject: Re: Acme\r\n", "STOP")
+    assert m.from == "alice.martin@acme.example"
+    assert not m.automatic
+}
+
+test "tells a bounce from an out-of-office" {
+    assert isBounce(Mail("mailer-daemon@eu-west-3.amazonses.com", "Undeliverable: Acme : êtes-vous prêt", "", false))
+    assert isBounce(Mail("mailer-daemon@eu-west-3.amazonses.com", "Delivery Status Notification (Failure)", "", false))
+    assert isBounce(Mail("mailer-daemon@eu-west-3.amazonses.com", "Votre e-mail n'a pas pu être délivré", "", false))
+    assert not isBounce(Mail("mailer-daemon@eu-west-3.amazonses.com", "Out of office Re: Genta, notre projet", "", false))
+    assert not isBounce(Mail("someone@client.fr", "Undeliverable plans", "", false))
+    assert mentions("to paul.dupont@example.comMessieurs, the", "paul.dupont@example.com")
+    assert not mentions("jean@x.com", "an@x.com")
+    assert addressesIn("Carl Durand (carl.durand@acme.example)\nto <T.Roux@example.org>. Reason: x@y") == ["carl.durand@acme.example", "t.roux@example.org"]
+}
+
+test "finds who sent a STOP" {
+    let a = JsonValue.Object([JsonMember("id", str("q-a")), JsonMember("name", str("Alice Martin")), JsonMember("email", str("alice@acme.example"))])
+    let b = JsonValue.Object([JsonMember("id", str("q-b")), JsonMember("name", str("Bruno Petit")), JsonMember("email", str("bruno@acme.example"))])
+    assert text(senderOf([a, b], "bruno@acme.example"), "id") == "q-b"
+    assert text(senderOf([a, b], "alice.martin@acme.example"), "id") == "q-a"
+    assert senderOf([a, b], "someone@acme.example") == null
+    assert senderOf([a, b], "alice@other.example") == null
+}
