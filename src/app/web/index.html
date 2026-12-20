@@ -26,7 +26,8 @@ nav{max-width:1240px;margin:14px auto 0;display:flex;gap:4px;overflow-x:auto}
 nav button{background:none;border:0;color:var(--mut);border-radius:8px;padding:9px 12px;display:flex;align-items:center;gap:8px}nav button:hover{background:var(--sunk);color:var(--ink)}nav .cnt{margin-left:auto;font-size:12px;color:var(--mut);background:var(--sunk);border-radius:99px;padding:0 7px}
 nav button[aria-pressed=true]{background:var(--wash);color:var(--ink);font-weight:600}
 .tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:12px 0 0}
-.tabs button{border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;background:none;color:var(--mut)}
+.tabs button{border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;background:color-mix(in srgb,var(--card) 45%,transparent);color:var(--mut)}
+.tabs button:hover{color:var(--ink);border-color:var(--mut)}
 .tabs button[aria-pressed=true]{background:var(--card);border-color:var(--line);color:var(--ink);font-weight:600;box-shadow:inset 0 2px 0 var(--sky)}
 .tabs+.box{border-top-left-radius:0;margin-top:0}
 .picker{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
